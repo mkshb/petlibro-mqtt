@@ -1,0 +1,17 @@
+{
+  "topic": "dl/PLLB001/LB0102030000DEADBEEF/device/ntp/sub",
+  "payload": {
+    "cmd": "NTP",
+    "ts": 1797191889936,
+    "msgId": "LB0102030000DEADBEEF1797191888913",
+    "code": 0,
+    "calibrationTag": false,
+    "timezoneOffsetSeconds": 3600,
+    "nextDSTOffsetSeconds": 7200,
+    "nextDSTTransitionTs": 1806195600000,
+    "secondNextDSTOffsetSeconds": 3600,
+    "secondNextDSTTransitionTs": 1824944400000,
+    "timezone": 1,
+    "linkId": "fe3e414a7ef3675965184de56b44cbbf"
+  }
+}

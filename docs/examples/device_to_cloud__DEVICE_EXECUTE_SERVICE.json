@@ -1,0 +1,10 @@
+{
+  "topic": "dl/PLLB001/LB0102030000DEADBEEF/device/service/post",
+  "payload": {
+    "cmd": "DEVICE_EXECUTE_SERVICE",
+    "msgId": "b726a9a3d7364e6fbaeaa4bd6b96915a",
+    "code": 0,
+    "seq": 130,
+    "ts": 1797192220643
+  }
+}

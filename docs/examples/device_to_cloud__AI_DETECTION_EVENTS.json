@@ -1,0 +1,30 @@
+{
+  "topic": "dl/PLLB001/LB0102030000DEADBEEF/device/event/post",
+  "payload": {
+    "cmd": "AI_DETECTION_EVENTS",
+    "results": [
+      {
+        "id": "1797191915575_1.jpg",
+        "type": "urination",
+        "detScore": 51,
+        "reidScore": 0,
+        "coordinate": [
+          687,
+          792,
+          780,
+          921
+        ]
+      }
+    ],
+    "eventSeq": 1797191778823,
+    "pictureSeq": 9,
+    "fullId": "1797191915575_full.jpg",
+    "detModelVersion": "v5.4.1",
+    "recModelVersion": "v3.5.0",
+    "lowLitterStatus": true,
+    "lowLitterProbability": 1,
+    "seq": 414,
+    "ts": 1797191915765,
+    "msgId": "LB0102030000DEADBEEF1797191915765"
+  }
+}

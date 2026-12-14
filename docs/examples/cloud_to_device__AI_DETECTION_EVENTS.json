@@ -1,0 +1,11 @@
+{
+  "topic": "dl/PLLB001/LB0102030000DEADBEEF/device/service/sub",
+  "payload": {
+    "code": 1001,
+    "msg": "pets is empty",
+    "cmd": "AI_DETECTION_EVENTS",
+    "ts": 1797192073877,
+    "msgId": "LB0102030000DEADBEEF1797192073082",
+    "linkId": "7b03ee4888b90cec12e099f448f12928"
+  }
+}

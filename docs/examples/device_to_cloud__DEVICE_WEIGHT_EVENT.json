@@ -1,0 +1,58 @@
+{
+  "topic": "dl/PLLB001/LB0102030000DEADBEEF/device/event/post",
+  "payload": {
+    "cmd": "DEVICE_WEIGHT_EVENT",
+    "execTime": 1797192275425,
+    "content": [
+      {
+        "weight": 52
+      },
+      {
+        "weight": 52
+      },
+      {
+        "weight": 52
+      },
+      {
+        "weight": 52
+      },
+      {
+        "weight": 52
+      },
+      {
+        "weight": 52
+      },
+      {
+        "weight": 52
+      },
+      {
+        "weight": 232
+      },
+      {
+        "weight": 537
+      },
+      {
+        "weight": 45
+      },
+      {
+        "weight": 47
+      },
+      {
+        "weight": 71
+      },
+      {
+        "weight": 41
+      },
+      {
+        "weight": 42
+      },
+      {
+        "weight": 43
+      }
+    ],
+    "tareValue": 43.204072,
+    "seq": 194,
+    "ts": 1797192292538,
+    "msgId": "LB0102030000DEADBEEF1797192292538"
+  }
+}

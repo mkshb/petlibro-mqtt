@@ -1,0 +1,10 @@
+{
+  "topic": "dl/PLLB001/LB0102030000DEADBEEF/device/service/sub",
+  "payload": {
+    "action": "STOP_LEVELING",
+    "cmd": "DEVICE_EXECUTE_SERVICE",
+    "ts": 1797192234466,
+    "msgId": "6eb76b42ba3e43dda58cfb4f784e4562",
+    "linkId": "f8514f8700e3490696d5335c7c4430c6"
+  }
+}

@@ -1,0 +1,465 @@
+"""State of one device, fed by MQTT pushes."""
+
+from __future__ import annotations
+
+import asyncio
+from collections import OrderedDict
+from datetime import datetime
+import logging
+from typing import TYPE_CHECKING, Any
+
+from homeassistant.components import mqtt
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import device_registry as dr, issue_registry as ir
+from homeassistant.helpers.event import async_call_later, async_track_time_interval
+from homeassistant.helpers.storage import Store
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
+from homeassistant.util import dt as dt_util
+
+from .const import (
+    COMMAND_TIMEOUT,
+    CONF_CLOUD_RELAY,
+    CONF_MODEL,
+    CONF_SERIAL,
+    DOMAIN,
+    NETWORK_GUIDE_URL,
+    OFFLINE_AFTER,
+    ONLINE_CHECK_INTERVAL,
+    SILENT_AFTER,
+    STATE_REQUEST_MIN_INTERVAL,
+    STORAGE_SAVE_DELAY,
+    STORAGE_VERSION,
+)
+from .descriptions import ModelDefinition
+from .models import MODELS
+from .protocol import (
+    STOP_PREFIX,
+    STOPPABLE_ACTIONS,
+    Activity,
+    Command,
+    Deduplicator,
+    DeviceState,
+    Direction,
+    Message,
+    Reply,
+    attr_get,
+    attr_set,
+    device_topic,
+    device_uplink_filter,
+    execute,
+    is_time_request,
+    parse_message,
+    parse_reply,
+    pets_from_profile,
+    settings_from_command,
+    time_reply,
+)
+
+if TYPE_CHECKING:
+    from .relay import CloudRelay
+
+# Settings sent by others (the app through the cloud), waiting for the
+# device's reply. Replies come within a second; keep only a few.
+_MAX_EXTERNAL_SETS = 32
+
+_LOGGER = logging.getLogger(__name__)
+
+type PetlibroConfigEntry = ConfigEntry[PetlibroCoordinator]
+
+
+class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
+    """Receives a device's MQTT messages and keeps its state.
+
+    Nothing is polled. The full state is requested once at start, after an
+    MQTT reconnect and when the device comes back online; after that the
+    device pushes every change. The state is also saved so entities have
+    values right after a restart.
+    """
+
+    config_entry: PetlibroConfigEntry
+
+    def __init__(self, hass: HomeAssistant, entry: PetlibroConfigEntry) -> None:
+        """Set up for one config entry."""
+        super().__init__(hass, _LOGGER, config_entry=entry, name=DOMAIN)
+        self.serial: str = entry.data[CONF_SERIAL]
+        self.model: ModelDefinition = MODELS[entry.data[CONF_MODEL]]
+        self.data = self._new_state(DeviceState())
+        self.last_seen: datetime | None = None
+        self._online = False
+        self._dedup = Deduplicator()
+        self._store: Store[dict[str, Any]] = Store(
+            hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}"
+        )
+        self._unsubscribe: list[CALLBACK_TYPE] = []
+        self._cancel_pause_check: CALLBACK_TYPE | None = None
+        self._pending: dict[str, asyncio.Future[Reply]] = {}
+        self._last_state_request: datetime | None = None
+        self._external_sets: OrderedDict[str, dict[str, Any]] = OrderedDict()
+        self.relay: CloudRelay | None = None
+        self.device_name = self._initial_device_name(hass, entry)
+        # When each channel last carried a message from the device.
+        self.last_message: dict[str, datetime] = {}
+        self._started_at = dt_util.utcnow()
+        self._silent_issue = False
+
+    def _initial_device_name(self, hass: HomeAssistant, entry: ConfigEntry) -> str:
+        """Name for a new device: the model's short name.
+
+        If another device of the same model is already set up, the end of the
+        serial number is added ("Luma 7F47"), so entity IDs stay readable.
+        Only used when the device is created; renames in HA are kept.
+        """
+        name = self.model.default_name
+        for other in hass.config_entries.async_entries(DOMAIN):
+            if (
+                other.entry_id != entry.entry_id
+                and other.data.get(CONF_MODEL) == self.model.model
+                and (other.created_at, other.entry_id)
+                < (entry.created_at, entry.entry_id)
+            ):
+                return f"{name} {self.serial[-4:]}"
+        return name
+
+    def _device_entry(self) -> dr.DeviceEntry | None:
+        registry = dr.async_get(self.hass)
+        identifier = (DOMAIN, self.serial)
+        if hasattr(registry, "async_get_device_by_identifier"):
+            return registry.async_get_device_by_identifier(
+                identifier, self.config_entry.entry_id
+            )
+        # Home Assistant before 2026.10
+        return registry.async_get_device(identifiers={identifier})
+
+    @property
+    def device_id(self) -> str | None:
+        """Device registry ID of this device, once it exists."""
+        device = self._device_entry()
+        return device.id if device else None
+
+    @property
+    def display_name(self) -> str:
+        """The device's name as shown in Home Assistant."""
+        device = self._device_entry()
+        if device is None:
+            return self.device_name
+        return device.name_by_user or device.name or self.device_name
+
+    @property
+    def online(self) -> bool:
+        """True if the device was heard from recently."""
+        return self._online
+
+    async def async_start(self) -> None:
+        """Restore saved state and subscribe to the device's topics."""
+        if stored := await self._store.async_load():
+            self.data = self._new_state(
+                DeviceState.from_dict(stored.get("state") or {})
+            )
+            if last_seen := stored.get("last_seen"):
+                self.last_seen = dt_util.parse_datetime(last_seen)
+            self._online = self._compute_online()
+        self._unsubscribe.append(
+            await mqtt.async_subscribe(
+                self.hass,
+                device_uplink_filter(self.model.model, self.serial),
+                self._async_message_received,
+            )
+        )
+        # Commands to the device (from the cloud, i.e. the app): settings
+        # changed in the app show up at once, because the device pushes only
+        # some of them.
+        self._unsubscribe.append(
+            await mqtt.async_subscribe(
+                self.hass,
+                device_topic(self.model.model, self.serial, "service", Direction.CLOUD),
+                self._async_message_received,
+            )
+        )
+        self._unsubscribe.append(
+            async_track_time_interval(
+                self.hass, self._async_check_online, ONLINE_CHECK_INTERVAL
+            )
+        )
+        self._unsubscribe.append(
+            mqtt.async_subscribe_connection_status(
+                self.hass, self._async_mqtt_connection_changed
+            )
+        )
+        if mqtt.is_connected(self.hass):
+            self._async_request_state()
+
+    async def async_stop(self) -> None:
+        """Unsubscribe and save the state."""
+        self._async_set_silent_issue(False)
+        for unsubscribe in self._unsubscribe:
+            unsubscribe()
+        self._unsubscribe.clear()
+        if self._cancel_pause_check:
+            self._cancel_pause_check()
+            self._cancel_pause_check = None
+        for future in self._pending.values():
+            future.cancel()
+        self._pending.clear()
+        await self._store.async_save(self._stored_data())
+
+    async def async_send(self, command: Command) -> Reply:
+        """Publish a command and wait for the device's reply.
+
+        Raises HomeAssistantError if the device does not answer in time.
+        A rejection (code != 0) is returned, not raised.
+        """
+        future: asyncio.Future[Reply] = self.hass.loop.create_future()
+        self._pending[command.msg_id] = future
+        try:
+            await mqtt.async_publish(self.hass, command.topic, command.encode(), qos=1)
+            async with asyncio.timeout(COMMAND_TIMEOUT):
+                reply = await future
+        except TimeoutError as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="no_reply",
+                translation_placeholders={"command": _describe(command)},
+            ) from err
+        finally:
+            self._pending.pop(command.msg_id, None)
+        _LOGGER.debug("%s answered with code %s", _describe(command), reply.code)
+        return reply
+
+    async def async_execute(self, action: str) -> None:
+        """Run an action (CLEAN, LEVELING, EMPTY, ...)."""
+        command = execute(self.model.model, self.serial, action)
+        reply = await self.async_send(command)
+        if not reply.ok:
+            raise _rejected(command, reply)
+
+    async def async_set(self, fields: dict[str, Any]) -> None:
+        """Change settings, then read the full state back.
+
+        The accepted values are shown at once. The device does not push every
+        change, so the full state is requested to confirm them; if the device
+        ignored a field, that corrects the shown value.
+        """
+        command = attr_set(self.model.model, self.serial, fields)
+        reply = await self.async_send(command)
+        if not reply.ok:
+            raise _rejected(command, reply)
+        self.data.apply_settings(fields)
+        self.async_set_updated_data(self.data)
+        self._async_request_state(force=True)
+
+    async def async_cancel(self) -> None:
+        """Stop the running operation.
+
+        The Luma accepts STOP_<action> only while something runs. If the
+        running action is unknown, every STOP_* is tried in turn.
+        """
+        activity = self.data.stable_activity()
+        if activity is Activity.IDLE:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="nothing_to_cancel"
+            )
+        action = self.data.attributes.get("deviceAction")
+        self.data.note_stop_requested()
+        candidates = (
+            [action] if action in STOPPABLE_ACTIONS else list(STOPPABLE_ACTIONS)
+        )
+        for candidate in candidates:
+            command = execute(self.model.model, self.serial, STOP_PREFIX + candidate)
+            reply = await self.async_send(command)
+            if reply.ok:
+                return
+        raise _rejected(command, reply)
+
+    @callback
+    def _async_request_state(self, force: bool = False) -> None:
+        """Ask the device for its full state (answer comes as a push)."""
+        now = dt_util.utcnow()
+        if (
+            not force
+            and self._last_state_request is not None
+            and now - self._last_state_request < STATE_REQUEST_MIN_INTERVAL
+        ):
+            return
+        self._last_state_request = now
+        command = attr_get(self.model.model, self.serial)
+        self.config_entry.async_create_background_task(
+            self.hass, self._async_publish(command), f"{DOMAIN} state request"
+        )
+
+    @callback
+    def _async_answer_time_request(self, message: Message) -> None:
+        """Answer the time request the cloud would answer.
+
+        Without an answer the device drops its connection after about 30 s
+        and connects again, over and over.
+        """
+        command = time_reply(message, dt_util.get_default_time_zone(), dt_util.utcnow())
+        self.config_entry.async_create_background_task(
+            self.hass, self._async_publish(command), f"{DOMAIN} time answer"
+        )
+
+    async def _async_publish(self, command: Command) -> None:
+        try:
+            await mqtt.async_publish(self.hass, command.topic, command.encode(), qos=1)
+        except HomeAssistantError as err:
+            _LOGGER.debug("Could not send %s: %s", command.cmd, err)
+
+    @callback
+    def _async_mqtt_connection_changed(self, connected: bool) -> None:
+        if connected:
+            self._async_request_state()
+
+    @callback
+    def _async_message_received(self, msg: mqtt.ReceiveMessage) -> None:
+        message = parse_message(msg.topic, msg.payload)
+        if message is None or message.topic.serial != self.serial:
+            return
+        if self._dedup.is_duplicate(message):
+            return
+        if message.topic.direction is Direction.CLOUD:
+            if (pets := pets_from_profile(message)) is not None:
+                # The cloud's list is what the app shows; take it as sent.
+                if pets != self.data.pets:
+                    self.data.pets = pets
+                    self._store.async_delay_save(self._stored_data, STORAGE_SAVE_DELAY)
+                    self.async_set_updated_data(self.data)
+                return
+            if (fields := settings_from_command(message)) and (
+                message.msg_id not in self._pending
+            ):
+                self._external_sets[message.msg_id] = fields
+                while len(self._external_sets) > _MAX_EXTERNAL_SETS:
+                    self._external_sets.popitem(last=False)
+            return
+        self.last_seen = dt_util.utcnow()
+        self.last_message[message.topic.channel] = self.last_seen
+        if is_time_request(message) and not self.config_entry.options.get(
+            CONF_CLOUD_RELAY
+        ):
+            self._async_answer_time_request(message)
+        self._async_set_silent_issue(False)
+        was_online = self._online
+        self._online = True
+        if not was_online:
+            self._async_request_state()
+        # Only the first reply to a command counts (see parse_reply).
+        if (
+            (reply := parse_reply(message))
+            and (future := self._pending.pop(reply.msg_id, None))
+            and not future.done()
+        ):
+            future.set_result(reply)
+        external = self._external_sets.pop(reply.msg_id, None) if reply else None
+        firmware = self.data.firmware
+        changed = self.data.apply(message)
+        if external and reply and reply.ok:
+            self.data.apply_settings(external)
+            changed = True
+        if firmware != self.data.firmware:
+            self._async_update_device_registry()
+        self._store.async_delay_save(self._stored_data, STORAGE_SAVE_DELAY)
+        self._async_schedule_pause_check()
+        if changed or not was_online:
+            self.async_set_updated_data(self.data)
+
+    @callback
+    def _async_schedule_pause_check(self) -> None:
+        """Update entities when a hidden transition outlasts the grace period."""
+        if self._cancel_pause_check:
+            self._cancel_pause_check()
+            self._cancel_pause_check = None
+        if (remaining := self.data.grace_remaining()) is not None:
+            self._cancel_pause_check = async_call_later(
+                self.hass, remaining + 0.1, self._async_pause_check
+            )
+
+    @callback
+    def _async_pause_check(self, _now: datetime) -> None:
+        self._cancel_pause_check = None
+        self.async_update_listeners()
+
+    @callback
+    def _async_check_online(self, _now: datetime) -> None:
+        online = self._compute_online()
+        if online != self._online:
+            self._online = online
+            self.async_update_listeners()
+        heard = max(self.last_seen or self._started_at, self._started_at)
+        if dt_util.utcnow() - heard > SILENT_AFTER:
+            self._async_set_silent_issue(True)
+
+    @callback
+    def _async_set_silent_issue(self, silent: bool) -> None:
+        """Point at the network setup when the device stays silent.
+
+        Counted from setup at the earliest: after a long Home Assistant
+        downtime the device gets the same time as after a restart.
+        """
+        if silent == self._silent_issue:
+            return
+        self._silent_issue = silent
+        issue_id = f"device_silent_{self.config_entry.entry_id}"
+        if not silent:
+            ir.async_delete_issue(self.hass, DOMAIN, issue_id)
+            return
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            issue_id,
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            learn_more_url=NETWORK_GUIDE_URL,
+            translation_key="device_silent",
+            translation_placeholders={
+                "name": self.config_entry.title,
+                "minutes": str(int(SILENT_AFTER.total_seconds() // 60)),
+                "topic": device_uplink_filter(self.model.model, self.serial),
+            },
+        )
+
+    def _compute_online(self) -> bool:
+        return (
+            self.last_seen is not None
+            and dt_util.utcnow() - self.last_seen < OFFLINE_AFTER
+        )
+
+    @callback
+    def _async_update_device_registry(self) -> None:
+        if device := self._device_entry():
+            dr.async_get(self.hass).async_update_device(
+                device.id,
+                sw_version=self.data.firmware,
+                hw_version=self.data.hardware,
+            )
+
+    @staticmethod
+    def _new_state(state: DeviceState) -> DeviceState:
+        # Use HA's clock so the pause grace period follows it (and tests can
+        # move it).
+        state.clock = lambda: dt_util.utcnow().timestamp()
+        return state
+
+    def _stored_data(self) -> dict[str, Any]:
+        return {
+            "state": self.data.as_dict(),
+            "last_seen": self.last_seen.isoformat() if self.last_seen else None,
+        }
+
+
+def _describe(command: Command) -> str:
+    action = command.payload.get("action")
+    return f"{command.cmd} {action}" if action else command.cmd
+
+
+def _rejected(command: Command, reply: Reply) -> HomeAssistantError:
+    return HomeAssistantError(
+        translation_domain=DOMAIN,
+        translation_key="command_rejected",
+        translation_placeholders={
+            "command": _describe(command),
+            "code": str(reply.code),
+            "message": reply.message or "-",
+        },
+    )

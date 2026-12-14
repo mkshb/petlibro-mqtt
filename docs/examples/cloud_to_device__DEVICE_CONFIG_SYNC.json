@@ -1,0 +1,17 @@
+{
+  "topic": "dl/PLLB001/LB0102030000DEADBEEF/device/service/sub",
+  "payload": {
+    "cmd": "DEVICE_CONFIG_SYNC",
+    "ts": 1797191890128,
+    "msgId": "c3e22f59b5414f0b9dc079896d77f3c6",
+    "mqttAddr": [
+      {
+        "host": "mqtt.us.petlibro.com",
+        "port": 1883
+      }
+    ],
+    "httpsAddr": "api.us.petlibro.com",
+    "tutkP2pRegion": "REGION_US",
+    "linkId": "35887794fb52c381f21ea8a8b96abaf7"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "topic": "dl/PLLB001/LB0102030000DEADBEEF/device/event/post",
+  "payload": {
+    "cmd": "DEVICE_START_EVENT",
+    "success": true,
+    "pid": "PLLB001",
+    "mac": "00:00:00:00:00:00",
+    "uuid": "AAAAAAAAAAAAAAAAAAAA",
+    "hardwareVersion": "0.9",
+    "softwareVersion": "1.0.21",
+    "tutkP2pRegion": "REGION_US",
+    "seq": 383,
+    "ts": 1797191889009,
+    "msgId": "LB0102030000DEADBEEF1797191889009"
+  }
+}

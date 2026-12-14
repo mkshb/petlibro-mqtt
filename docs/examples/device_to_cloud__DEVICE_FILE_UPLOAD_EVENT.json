@@ -1,0 +1,12 @@
+{
+  "topic": "dl/PLLB001/LB0102030000DEADBEEF/device/event/post",
+  "payload": {
+    "cmd": "DEVICE_FILE_UPLOAD_EVENT",
+    "fileType": "logs",
+    "filename": "19700101000015_998.txt.gz",
+    "result": "",
+    "msgId": "LB0102030000DEADBEEF1797192133996",
+    "seq": 101,
+    "ts": 1797192133996
+  }
+}

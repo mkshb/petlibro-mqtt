@@ -1,0 +1,10 @@
+{
+  "topic": "dl/PLLB001/LB0102030000DEADBEEF/device/service/post",
+  "payload": {
+    "cmd": "DEVICE_CONFIG_SYNC",
+    "msgId": "c3e22f59b5414f0b9dc079896d77f3c6",
+    "code": 0,
+    "seq": 394,
+    "ts": 1797191890003
+  }
+}

@@ -1,0 +1,407 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "title": "PETLIBRO-Gerät hinzufügen",
+        "description": "Geräte, die an den MQTT-Broker von Home Assistant senden, werden automatisch gefunden. Wird deins nicht gefunden, ist das Netzwerk vermutlich noch nicht eingerichtet oder der Broker kennt den Login des Geräts nicht. Siehe die [Anleitung zur Netzwerk-Einrichtung]({guide_url}).",
+        "menu_options": {
+          "manual": "Modell und Seriennummer eingeben",
+          "capture": "Login des Geräts mitschneiden"
+        }
+      },
+      "confirm": {
+        "description": "{name} ({model}, Seriennummer {serial}) hinzufügen?"
+      },
+      "pets": {
+        "title": "Haustiere",
+        "description": "Ein PETLIBRO-Gerät kennt deine Haustiere. Für jedes Haustier ein Gerät in Home Assistant anlegen? Das Gerät eines Haustiers sammelt, was alle PETLIBRO-Geräte über es melden."
+      },
+      "manual": {
+        "title": "Gerät eingeben",
+        "description": "Das Gerät muss bereits an den MQTT-Broker von Home Assistant senden. Siehe die [Anleitung zur Netzwerk-Einrichtung]({guide_url}).",
+        "data": {
+          "model": "Modell",
+          "serial": "Seriennummer"
+        },
+        "data_description": {
+          "model": "Der Modellcode aus dem MQTT-Topic, zum Beispiel PLLB001 für die Luma.",
+          "serial": "Die Seriennummer aus dem MQTT-Topic dl/<model>/<serial>/device/…"
+        }
+      },
+      "capture": {
+        "title": "Login des Geräts mitschneiden",
+        "description": "Das Gerät meldet sich mit eigenem Benutzernamen und Passwort am Broker an. Um sie zu lesen, lauscht Home Assistant kurz auf dem Port unten, und der Router schickt das Gerät dorthin statt zum Broker:\n\n1. Die Umleitung des Geräts im Router (TCP 1883) auf **{ip}** und den Port unten stellen. Port 8883 bleibt gesperrt.\n2. Das Gerät verbindet sich meist innerhalb einer Minute neu. Falls nicht, aus- und wieder einschalten.\n3. Home Assistant wartet bis zu 10 Minuten auf den Login.\n\nDanach die Umleitung wieder auf den Broker stellen. Siehe die [Anleitung zur Netzwerk-Einrichtung]({guide_url}).",
+        "data": {
+          "port": "Port"
+        },
+        "data_description": {
+          "port": "Ein freier Port auf Home Assistant. Nicht 1883, wenn der Broker auf demselben Host läuft."
+        }
+      },
+      "capture_done": {
+        "title": "Login mitgeschnitten",
+        "description": "Gerät {serial} ({model}) hat sich angemeldet mit:\n\n- Benutzername: `{username}`\n- Passwort: `{password}`\n\nTrage diesen Login in deinem MQTT-Broker ein (Mosquitto-Add-on: Konfiguration → Logins) und stelle die Umleitung im Router wieder auf den Broker. Das Gerät verbindet sich meist von selbst neu, sonst schalte es aus und wieder ein.\n\nBeim Absenden wird der Login beim Gerät für die Cloud-Brücke gespeichert (in den Optionen des Geräts)."
+      }
+    },
+    "error": {
+      "invalid_serial": "Die Seriennummer darf nur Buchstaben und Ziffern enthalten (8 bis 40 Zeichen)."
+    },
+    "abort": {
+      "already_configured": "Dieses Gerät ist bereits eingerichtet.",
+      "invalid_discovery_info": "Die MQTT-Nachricht stammt nicht von einem PETLIBRO-Gerät.",
+      "mqtt_not_available": "Die MQTT-Integration ist nicht eingerichtet oder läuft nicht. Richte sie zuerst ein und füge dann das Gerät hinzu.",
+      "not_supported": "Dieses PETLIBRO-Modell wird noch nicht unterstützt.",
+      "capture_timeout": "Innerhalb von 10 Minuten hat sich kein Gerät angemeldet. Prüfe die Umleitung und schalte das Gerät aus und wieder ein.",
+      "capture_port_error": "Home Assistant kann nicht auf Port {port} lauschen. Wähle einen anderen Port.",
+      "login_saved": "Der Login wurde beim vorhandenen Gerät gespeichert."
+    },
+    "progress": {
+      "capture": "Warte auf das Gerät an {ip}, Port {port}. Stelle die Umleitung dorthin. Das Gerät verbindet sich meist innerhalb einer Minute neu, sonst schalte es aus und wieder ein."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "activity": {
+        "name": "Aktivität",
+        "state": {
+          "idle": "Bereit",
+          "cleaning": "Reinigt",
+          "leveling": "Ebnet ein",
+          "emptying": "Entleert",
+          "paused": "Pausiert",
+          "stopping": "Wird beendet",
+          "working": "Arbeitet"
+        }
+      },
+      "last_clean": {
+        "name": "Letzte Reinigung"
+      },
+      "filter_replacement": {
+        "name": "Filterwechsel fällig"
+      },
+      "odor_control_trigger": {
+        "name": "Auslöser Geruchskontrolle",
+        "state": {
+          "smart": "Smart",
+          "period": "Zeitplan",
+          "manual": "Manuell"
+        }
+      },
+      "wifi_signal": {
+        "name": "WLAN-Signal"
+      },
+      "cloud_relay": {
+        "name": "Cloud-Brücke",
+        "state": {
+          "off": "Aus",
+          "connecting": "Verbindet",
+          "connected": "Verbunden",
+          "disconnected": "Getrennt",
+          "auth_failed": "Anmeldung abgelehnt",
+          "certificate_mismatch": "Zertifikat passt nicht"
+        }
+      },
+      "pets": {
+        "name": "Haustiere"
+      },
+      "pet_last_visit": {
+        "name": "Letzter Besuch ({device})"
+      },
+      "pet_visits_today": {
+        "name": "Besuche heute ({device})"
+      },
+      "pet_weight": {
+        "name": "Gewicht ({device})"
+      },
+      "pet_recognition_features": {
+        "name": "Erkennungsmerkmale ({device})"
+      },
+      "pet_summary_last_visit": {
+        "name": "Letzter Besuch"
+      },
+      "pet_summary_visits_today": {
+        "name": "Besuche heute"
+      }
+    },
+    "binary_sensor": {
+      "cat_inside": {
+        "name": "Katze in der Toilette"
+      },
+      "cat_nearby": {
+        "name": "Katze in der Nähe"
+      },
+      "door": {
+        "name": "Klappe"
+      },
+      "waste_bin_full": {
+        "name": "Abfallbehälter voll"
+      },
+      "waste_bin_missing": {
+        "name": "Abfallbehälter fehlt"
+      },
+      "low_litter": {
+        "name": "Wenig Streu"
+      },
+      "odor_control": {
+        "name": "Geruchskontrolle"
+      },
+      "auto_clean_paused": {
+        "name": "Automatische Reinigung pausiert",
+        "state_attributes": {
+          "reason_codes": {
+            "name": "Grund-Codes"
+          }
+        }
+      },
+      "weight_sensor_error": {
+        "name": "Fehler Gewichtssensor"
+      },
+      "weight_abnormal": {
+        "name": "Gewicht ungewöhnlich"
+      },
+      "door_motor_stuck": {
+        "name": "Klappenmotor blockiert"
+      },
+      "cleaning_interrupted": {
+        "name": "Reinigung unterbrochen"
+      }
+    },
+    "button": {
+      "clean": {
+        "name": "Reinigen"
+      },
+      "level": {
+        "name": "Einebnen"
+      },
+      "empty": {
+        "name": "Alles leeren"
+      },
+      "cancel": {
+        "name": "Aktuellen Vorgang abbrechen"
+      }
+    },
+    "switch": {
+      "odor_control_manual": {
+        "name": "Manuelle Geruchskontrolle"
+      },
+      "auto_clean": {
+        "name": "Automatische Reinigung"
+      },
+      "avoid_repeat_clean": {
+        "name": "Wiederholte Reinigung vermeiden"
+      },
+      "waste_cover_assist": {
+        "name": "Hilfe bei der Abfallabdeckung"
+      },
+      "odor_control_auto": {
+        "name": "Automatische Geruchskontrolle"
+      },
+      "odor_control_timer_off": {
+        "name": "Zeitgesteuerte Abschaltung"
+      },
+      "odor_control_after_use": {
+        "name": "Geruchskontrolle nach Benutzung"
+      },
+      "indicator_lights": {
+        "name": "Kontrollleuchten"
+      },
+      "sound": {
+        "name": "Ton"
+      },
+      "child_lock": {
+        "name": "Kindersicherung"
+      },
+      "sleep_mode": {
+        "name": "Schlafmodus"
+      },
+      "sleep_mode_clean": {
+        "name": "Reinigung im Schlafmodus"
+      },
+      "sleep_mode_odor_control": {
+        "name": "Geruchskontrolle im Schlafmodus"
+      },
+      "camera": {
+        "name": "Kamera"
+      },
+      "fill_light": {
+        "name": "Fülllicht"
+      },
+      "audio_recording": {
+        "name": "Tonaufnahme"
+      },
+      "pet_detection": {
+        "name": "Haustiererkennung"
+      }
+    },
+    "select": {
+      "clean_mode": {
+        "name": "Reinigungsmodus",
+        "state": {
+          "auto": "Automatisch",
+          "schedule": "Geplant"
+        }
+      },
+      "odor_control_mode": {
+        "name": "Modus Geruchskontrolle",
+        "state": {
+          "smart": "Während der Reinigung",
+          "schedule": "Zeitplan"
+        }
+      },
+      "odor_control_fan_speed": {
+        "name": "Lüftergeschwindigkeit",
+        "state": {
+          "low": "Niedrig",
+          "high": "Hoch"
+        }
+      },
+      "odor_control_manual_fan_speed": {
+        "name": "Lüftergeschwindigkeit manuell",
+        "state": {
+          "low": "Niedrig",
+          "high": "Hoch"
+        }
+      },
+      "odor_control_timer_off_interval": {
+        "name": "Abschaltung nach",
+        "state": {
+          "5": "5 min",
+          "10": "10 min",
+          "15": "15 min",
+          "30": "30 min",
+          "60": "60 min",
+          "120": "120 min"
+        }
+      },
+      "night_vision": {
+        "name": "Nachtsicht",
+        "state": {
+          "black_white": "Schwarzweiß",
+          "full_color": "Vollfarbe"
+        }
+      },
+      "pet_recognition": {
+        "name": "Empfindlichkeit Haustiererkennung",
+        "state": {
+          "low": "Niedrig",
+          "medium": "Mittel",
+          "high": "Hoch"
+        }
+      },
+      "camera_active_hours": {
+        "name": "Aktive Zeit der Kamera",
+        "state": {
+          "all_day": "Ganztägig",
+          "custom": "Benutzerdefiniert"
+        }
+      },
+      "sleep_mode_hours": {
+        "name": "Schlafmodus Zeitraum",
+        "state": {
+          "all_day": "Ganztägig",
+          "custom": "Benutzerdefiniert"
+        }
+      }
+    },
+    "number": {
+      "clean_delay": {
+        "name": "Verzögerung der Reinigung"
+      },
+      "volume": {
+        "name": "Lautstärke"
+      }
+    },
+    "time": {
+      "sleep_mode_start": {
+        "name": "Schlafmodus Beginn"
+      },
+      "sleep_mode_end": {
+        "name": "Schlafmodus Ende"
+      },
+      "odor_control_schedule_start": {
+        "name": "Zeitplan Geruchskontrolle Beginn"
+      },
+      "odor_control_schedule_end": {
+        "name": "Zeitplan Geruchskontrolle Ende"
+      },
+      "camera_start": {
+        "name": "Kamera aktiv ab"
+      },
+      "camera_end": {
+        "name": "Kamera aktiv bis"
+      }
+    },
+    "camera": {
+      "camera": {
+        "name": "Kamera"
+      }
+    }
+  },
+  "exceptions": {
+    "no_reply": {
+      "message": "Das Gerät hat auf {command} nicht geantwortet. Ist es online, und darf der MQTT-Benutzer von Home Assistant auf dl/<model>/<serial>/device/service/sub schreiben?"
+    },
+    "command_rejected": {
+      "message": "Das Gerät hat {command} abgelehnt (Code {code}: {message})."
+    },
+    "nothing_to_cancel": {
+      "message": "Nichts abzubrechen: Das Gerät ist untätig."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Cloud-Brücke",
+        "description": "Die Brücke hält PETLIBRO-Cloud und App auf dem Laufenden, während das Gerät nur mit dem lokalen Broker spricht. Sie meldet sich als das Gerät bei der Cloud an. Schalte deshalb vorher jede andere Brücke für dieses Gerät ab und lass Port 8883 für das Gerät gesperrt. Benötigt die MQTT-Zugangsdaten des Geräts (nicht dein App-Konto). Der MQTT-Benutzer von Home Assistant muss auf dl/<model>/<serial>/device/+/sub und dl/<model>/device/broadcast/sub schreiben dürfen.",
+        "data": {
+          "cloud_relay": "Brücke zur PETLIBRO-Cloud",
+          "device_username": "Benutzername des Geräts",
+          "device_password": "Passwort des Geräts",
+          "camera_host": "Geräte-Adresse (Kamera)"
+        },
+        "data_description": {
+          "cloud_relay": "Aus: Das Gerät arbeitet lokal, die App zeigt es als offline.",
+          "device_username": "Der Benutzername, mit dem sich das Gerät beim Cloud-Broker anmeldet.",
+          "device_password": "Das Passwort, mit dem sich das Gerät beim Cloud-Broker anmeldet.",
+          "camera_host": "IP-Adresse des Geräts in deinem Netz, für das Kamerabild. Die Kamera selbst erkennt die Integration, sobald das Gerät nach der Installation dieser Version einmal neu gestartet ist."
+        },
+        "sections": {
+          "advanced": {
+            "name": "Erweitert",
+            "description": "Leer lassen für die Standardwerte.",
+            "data": {
+              "cloud_host": "Cloud-Broker",
+              "cloud_key_pins": "Schlüssel-Pins des Zertifikats"
+            },
+            "data_description": {
+              "cloud_host": "Hostname des Cloud-Brokers. Standard: {default_host}.",
+              "cloud_key_pins": "Base64-SHA-256-Pins des öffentlichen Schlüssels, durch Kommas getrennt. Nur nötig, wenn PETLIBRO den Schlüssel wechselt."
+            }
+          }
+        }
+      }
+    },
+    "error": {
+      "credentials_required": "Die Brücke braucht Benutzername und Passwort des Geräts."
+    }
+  },
+  "issues": {
+    "cloud_auth_failed": {
+      "title": "Cloud-Brücke: Anmeldung für {name} abgelehnt",
+      "description": "Die PETLIBRO-Cloud hat die Geräteanmeldung der Brücke abgelehnt. Prüfe Benutzername und Passwort des Geräts in den Optionen von {name}. Die Brücke versucht es erst wieder, wenn die Optionen gespeichert werden."
+    },
+    "cloud_certificate_mismatch": {
+      "title": "Cloud-Brücke: unerwartetes Zertifikat für {name}",
+      "description": "Der Cloud-Broker hat einen Schlüssel vorgelegt, der nicht zum hinterlegten passt. Die Brücke hat deshalb keine Anmeldung gesendet. Entweder fängt etwas im Netzwerk die Verbindung ab, oder PETLIBRO hat das Zertifikat gewechselt. Im zweiten Fall den neuen Schlüssel-Pin in den erweiterten Optionen von {name} eintragen."
+    },
+    "device_silent": {
+      "title": "{name} sendet nichts an den lokalen Broker",
+      "description": "Home Assistant hat seit mehr als {minutes} Minuten nichts von {name} gehört. Wenn das Gerät eingeschaltet ist, erreicht es deinen MQTT-Broker vermutlich nicht mehr. Häufige Ursachen: Die Router-Regeln sind weg (z. B. nach einem Update), das Gerät hat eine neue IP-Adresse, oder der Broker lehnt seine Anmeldung ab. In der MQTT-Integration kannst du `{topic}` mitlesen, um das zu prüfen. Dieser Hinweis verschwindet von selbst, sobald das Gerät wieder sendet."
+    },
+    "cloud_session_conflict": {
+      "title": "Cloud-Brücke für {name}: Eine andere Verbindung nutzt das Gerät",
+      "description": "Die PETLIBRO-Cloud trennt die Verbindung der Brücke immer wieder kurz nach dem Aufbau. Die Cloud lässt pro Gerät nur eine Verbindung zu, also nutzt etwas anderes sie: meist das Gerät selbst, weil Port 8883 nicht gesperrt ist und es direkt mit der Cloud spricht, oder eine andere Brücke (z. B. eine Mosquitto-Brücke) für dieses Gerät läuft noch. Sperre 8883 für das Gerät oder beende die andere Brücke."
+    }
+  }
+}

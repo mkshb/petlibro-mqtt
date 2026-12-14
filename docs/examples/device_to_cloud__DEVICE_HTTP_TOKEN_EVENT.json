@@ -1,0 +1,10 @@
+{
+  "topic": "dl/PLLB001/LB0102030000DEADBEEF/device/service/post",
+  "payload": {
+    "cmd": "DEVICE_HTTP_TOKEN_EVENT",
+    "msgId": "LB0102030000DEADBEEF1797191954143",
+    "code": 0,
+    "seq": 14,
+    "ts": 1797191954286
+  }
+}

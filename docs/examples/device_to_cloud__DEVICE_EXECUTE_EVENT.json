@@ -1,0 +1,18 @@
+{
+  "topic": "dl/PLLB001/LB0102030000DEADBEEF/device/event/post",
+  "payload": {
+    "cmd": "DEVICE_EXECUTE_EVENT",
+    "type": "MANUAL",
+    "cleanStopType": "MANUAL",
+    "planId": 0,
+    "execTime": 1797192233924,
+    "execStep": "EXECUTE_END",
+    "action": "STOP_LEVELING",
+    "actionId": 1797192220642,
+    "msgId": "LB0102030000DEADBEEF1797192233887",
+    "deviceExecState": "ENDING",
+    "deviceAction": "LEVELING",
+    "seq": 154,
+    "ts": 1797192233925
+  }
+}

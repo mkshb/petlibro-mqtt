@@ -1,0 +1,12 @@
+{
+  "topic": "dl/PLLB001/LB0102030000DEADBEEF/device/heart/post",
+  "payload": {
+    "cmd": "HEARTBEAT",
+    "rssi": -47,
+    "wifiType": 1,
+    "count": 11,
+    "seq": 388,
+    "ts": 1797191889043,
+    "msgId": "LB0102030000DEADBEEF1797191889043"
+  }
+}

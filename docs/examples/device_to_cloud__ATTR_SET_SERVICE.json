@@ -1,0 +1,10 @@
+{
+  "topic": "dl/PLLB001/LB0102030000DEADBEEF/device/service/post",
+  "payload": {
+    "cmd": "ATTR_SET_SERVICE",
+    "msgId": "c7a216b2-48b5-4d92-be73-e2141c6a25e5",
+    "code": 0,
+    "seq": 399,
+    "ts": 1797192654893
+  }
+}

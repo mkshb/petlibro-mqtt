@@ -1,0 +1,10 @@
+{
+  "topic": "dl/PLLB001/LB0102030000DEADBEEF/device/event/sub",
+  "payload": {
+    "cmd": "ATTR_PUSH_EVENT",
+    "ts": 1797191890582,
+    "msgId": "7bb8352a-c6a2-46f5-b6c1-a88b59089d6c",
+    "code": 0,
+    "linkId": "db14873ed481bffde8dc2b4104f42e4a"
+  }
+}

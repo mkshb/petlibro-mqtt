@@ -1,0 +1,27 @@
+{
+  "topic": "dl/PLLB001/LB0102030000DEADBEEF/device/event/sub",
+  "payload": {
+    "token": "<redacted>",
+    "tokenExpireSeconds": 33991,
+    "domainName": "api.us.petlibro.com",
+    "bucket": "prod-pllb001-cloud-storage",
+    "region": "us-east-1",
+    "s3path": "<redacted>",
+    "accessKeyId": "<redacted>",
+    "secretAccessKey": "<redacted>",
+    "s3token": "<redacted>",
+    "s3expiration": 1797225946000,
+    "regionUrl": "",
+    "storageType": 0,
+    "tsDuration": 1,
+    "recordDuration": 30,
+    "petExistFrames": 3,
+    "rollingStorageDay": 30,
+    "coolTimes": 10,
+    "code": 0,
+    "cmd": "DEVICE_HTTP_TOKEN_EVENT",
+    "ts": 1797191954944,
+    "msgId": "LB0102030000DEADBEEF1797191954143",
+    "linkId": "9094135e3b461518a3338d749e9e2b76"
+  }
+}

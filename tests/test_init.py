@@ -1,0 +1,250 @@
+"""Setup, entities and state handling, driven by the capture."""
+
+from datetime import timedelta
+import json
+
+from freezegun.api import FrozenDateTimeFactory
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_mqtt_message,
+    async_fire_time_changed,
+)
+from pytest_homeassistant_custom_component.typing import MqttMockHAClient
+
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr
+
+from custom_components.petlibro_mqtt.const import DOMAIN
+from custom_components.petlibro_mqtt.diagnostics import (
+    async_get_config_entry_diagnostics,
+)
+from tests.replay import MODEL, SERIAL, device_messages
+
+
+async def _setup(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.LOADED
+
+
+async def _replay(hass: HomeAssistant) -> None:
+    for _, topic, payload in device_messages():
+        async_fire_mqtt_message(hass, topic, payload)
+    await hass.async_block_till_done()
+
+
+async def test_setup_subscribes_device_topics(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, config_entry: MockConfigEntry
+) -> None:
+    await _setup(hass, config_entry)
+    topics = [call.args[0] for call in mqtt_mock.async_subscribe.call_args_list]
+    assert f"dl/{MODEL}/{SERIAL}/device/+/post" in topics
+    assert f"dl/{MODEL}/{SERIAL}/device/service/sub" in topics
+    # The full state is requested once at start.
+    mqtt_mock.async_publish.assert_called_once()
+    topic, payload = mqtt_mock.async_publish.call_args.args[:2]
+    assert topic == f"dl/{MODEL}/{SERIAL}/device/service/sub"
+    assert json.loads(payload)["cmd"] == "ATTR_GET_SERVICE"
+
+
+async def test_unavailable_until_device_is_heard(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, config_entry: MockConfigEntry
+) -> None:
+    await _setup(hass, config_entry)
+    assert hass.states.get("sensor.luma_activity").state == STATE_UNAVAILABLE
+    assert hass.states.get("binary_sensor.luma_connectivity").state == STATE_OFF
+
+
+async def test_replay_capture(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, config_entry: MockConfigEntry
+) -> None:
+    await _setup(hass, config_entry)
+    await _replay(hass)
+
+    assert hass.states.get("binary_sensor.luma_connectivity").state == STATE_ON
+    assert hass.states.get("sensor.luma_activity").state == "idle"
+    assert hass.states.get("sensor.luma_last_cleaning").state.startswith("20")
+    assert hass.states.get("sensor.luma_filter_replacement_due").state.startswith("20")
+    assert hass.states.get("sensor.luma_wi_fi_signal").state.startswith("-")
+    assert hass.states.get("binary_sensor.luma_door").state == STATE_OFF
+    assert hass.states.get("binary_sensor.luma_waste_bin_missing").state == STATE_OFF
+    assert hass.states.get("binary_sensor.luma_low_litter").state == STATE_ON
+    paused = hass.states.get("binary_sensor.luma_automatic_cleaning_paused")
+    assert paused.state == STATE_OFF
+    assert paused.attributes["reason_codes"] == []
+
+    device = dr.async_get(hass).async_get_device_by_identifier(
+        (DOMAIN, SERIAL), config_entry.entry_id
+    )
+    assert device is not None
+    assert device.sw_version == "1.0.21"
+    assert device.hw_version == "0.9"
+    assert device.model_id == MODEL
+
+
+async def test_live_updates(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, config_entry: MockConfigEntry
+) -> None:
+    await _setup(hass, config_entry)
+    await _replay(hass)
+    topic = f"dl/{MODEL}/{SERIAL}/device/event/post"
+
+    async_fire_mqtt_message(
+        hass,
+        topic,
+        '{"cmd":"DEVICE_EXECUTE_EVENT","execStep":"EXECUTE_START",'
+        '"action":"CLEAN","deviceAction":"CLEAN","msgId":"a"}',
+    )
+    async_fire_mqtt_message(
+        hass, topic, '{"cmd":"ATTR_PUSH_EVENT","doorState":"OPEN","msgId":"b"}'
+    )
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.luma_activity").state == "cleaning"
+    assert hass.states.get("binary_sensor.luma_door").state == STATE_ON
+
+    async_fire_mqtt_message(
+        hass, topic, '{"cmd":"ATTR_PUSH_EVENT","cleanUpPoint":0,"msgId":"c","ts":5}'
+    )
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.luma_activity").state == "idle"
+
+
+async def test_short_device_pause_is_hidden(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    config_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    await _setup(hass, config_entry)
+    await _replay(hass)
+    topic = f"dl/{MODEL}/{SERIAL}/device/event/post"
+    event = '{"cmd":"DEVICE_EXECUTE_EVENT","action":"CLEAN","deviceAction":"CLEAN",'
+
+    async_fire_mqtt_message(hass, topic, event + '"execStep":"EXECUTE_START"}')
+    async_fire_mqtt_message(hass, topic, event + '"execStep":"EXECUTE_SUSPEND"}')
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.luma_activity").state == "cleaning"
+
+    freezer.tick(timedelta(seconds=0.2))
+    async_fire_mqtt_message(hass, topic, event + '"execStep":"EXECUTE_RESUME"}')
+    await hass.async_block_till_done()
+    freezer.tick(timedelta(seconds=3))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.luma_activity").state == "cleaning"
+
+    # A pause that lasts is shown once the grace period is over.
+    async_fire_mqtt_message(
+        hass, topic, event + '"execStep":"EXECUTE_SUSPEND","execTime":2}'
+    )
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.luma_activity").state == "cleaning"
+    freezer.tick(timedelta(seconds=2.5))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.luma_activity").state == "paused"
+
+
+async def test_other_serial_is_ignored(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, config_entry: MockConfigEntry
+) -> None:
+    await _setup(hass, config_entry)
+    async_fire_mqtt_message(
+        hass,
+        f"dl/{MODEL}/LB0000000000000000/device/heart/post",
+        '{"cmd":"HEARTBEAT","rssi":-50,"msgId":"x"}',
+    )
+    await hass.async_block_till_done()
+    assert hass.states.get("binary_sensor.luma_connectivity").state == STATE_OFF
+
+
+async def test_goes_offline(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    config_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    await _setup(hass, config_entry)
+    await _replay(hass)
+    assert hass.states.get("sensor.luma_activity").state == "idle"
+
+    freezer.tick(timedelta(minutes=6))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.luma_activity").state == STATE_UNAVAILABLE
+    assert hass.states.get("binary_sensor.luma_connectivity").state == STATE_OFF
+
+    async_fire_mqtt_message(
+        hass,
+        f"dl/{MODEL}/{SERIAL}/device/heart/post",
+        '{"cmd":"HEARTBEAT","rssi":-50,"msgId":"later"}',
+    )
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.luma_activity").state == "idle"
+    assert hass.states.get("sensor.luma_wi_fi_signal").state == "-50"
+
+
+async def test_state_survives_reload(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, config_entry: MockConfigEntry
+) -> None:
+    await _setup(hass, config_entry)
+    await _replay(hass)
+    last_clean = hass.states.get("sensor.luma_last_cleaning").state
+
+    assert await hass.config_entries.async_reload(config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    # Seen a moment ago, so online right away with the saved values.
+    assert hass.states.get("sensor.luma_activity").state == "idle"
+    assert hass.states.get("sensor.luma_last_cleaning").state == last_clean
+    assert hass.states.get("binary_sensor.luma_door").state == STATE_OFF
+
+
+async def test_unload(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, config_entry: MockConfigEntry
+) -> None:
+    await _setup(hass, config_entry)
+    assert await hass.config_entries.async_unload(config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert config_entry.state is ConfigEntryState.NOT_LOADED
+
+
+async def test_diagnostics_redacted(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, config_entry: MockConfigEntry
+) -> None:
+    await _setup(hass, config_entry)
+    await _replay(hass)
+    diagnostics = await async_get_config_entry_diagnostics(hass, config_entry)
+    text = repr(diagnostics)
+    assert SERIAL not in text
+    assert diagnostics["online"] is True
+    assert diagnostics["activity"] == "idle"
+    assert diagnostics["state"]["attributes"]["wifiSsid"] == "**REDACTED**"
+
+
+async def test_time_request_answered_without_relay(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    config_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Without the cloud the integration answers the device's time request."""
+    await hass.config.async_set_time_zone("Europe/Berlin")
+    freezer.move_to("2026-12-13 08:00:00+00:00")
+    await _setup(hass, config_entry)
+    mqtt_mock.async_publish.reset_mock()
+    request = {"cmd": "NTP", "seq": 1, "ts": 1797148800000, "msgId": "req-1"}
+    async_fire_mqtt_message(
+        hass, f"dl/{MODEL}/{SERIAL}/device/ntp/post", json.dumps(request)
+    )
+    await hass.async_block_till_done()
+    mqtt_mock.async_publish.assert_called_once()
+    topic, payload = mqtt_mock.async_publish.call_args.args[:2]
+    assert topic == f"dl/{MODEL}/{SERIAL}/device/ntp/sub"
+    answer = json.loads(payload)
+    assert answer["msgId"] == "req-1"
+    assert answer["code"] == 0
+    assert answer["timezoneOffsetSeconds"] == 3600
+    assert answer["nextDSTTransitionTs"] == 1806195600000

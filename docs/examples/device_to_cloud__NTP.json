@@ -1,0 +1,9 @@
+{
+  "topic": "dl/PLLB001/LB0102030000DEADBEEF/device/ntp/post",
+  "payload": {
+    "cmd": "NTP",
+    "seq": 384,
+    "ts": 1797191889009,
+    "msgId": "LB0102030000DEADBEEF1797191889009"
+  }
+}

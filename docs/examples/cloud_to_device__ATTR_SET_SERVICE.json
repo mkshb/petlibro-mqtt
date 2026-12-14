@@ -1,0 +1,41 @@
+{
+  "topic": "dl/PLLB001/LB0102030000DEADBEEF/device/service/sub",
+  "payload": {
+    "cmd": "ATTR_SET_SERVICE",
+    "ts": 1797192616978,
+    "msgId": "279e95d1544c4933b87e07809f9fa0c0",
+    "volume": 66,
+    "cameraSwitch": true,
+    "cameraAgingType": 2,
+    "cameraStartTimeUtc": "07:00",
+    "cameraStartTime": "08:00",
+    "cameraEndTimeUtc": "21:04",
+    "cameraEndTime": "22:04",
+    "nightVision": "AUTOMATIC",
+    "videoWatermarkSwitch": true,
+    "soundDetectionSwitch": true,
+    "soundDetectionAgingType": 1,
+    "enableSleepSound": true,
+    "enableSleepLight": true,
+    "enableSleepAutoVacuum": true,
+    "nightVisionMode": "AUTO_BLACK_WHITE",
+    "petDetectionSwitch": true,
+    "nightVisionFullColorEnhance": true,
+    "enableReverseCamera": false,
+    "enableMotionTracking": false,
+    "petAlgo": {
+      "detThreshold": 0.4,
+      "reidThreshold": 0.75,
+      "timeInterval": 30,
+      "motionSensitivityLevel": 0,
+      "humanSensitivityLevel": 0.3
+    },
+    "deodorizationStartTimeUtc": "07:30",
+    "deodorizationEndTimeUtc": "21:00",
+    "deodorizationStartTime": "08:30",
+    "deodorizationEndTime": "22:00",
+    "enableFillLight": false,
+    "enableAudioRecording": true,
+    "linkId": "157e55931e9345008357dee814868534"
+  }
+}

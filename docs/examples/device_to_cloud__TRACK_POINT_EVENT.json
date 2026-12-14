@@ -1,0 +1,10 @@
+{
+  "topic": "dl/PLLB001/LB0102030000DEADBEEF/device/event/post",
+  "payload": {
+    "cmd": "TRACK_POINT_EVENT",
+    "reduceWeight_pottyCnt": "-14.31_5",
+    "seq": 193,
+    "ts": 1797192286861,
+    "msgId": "LB0102030000DEADBEEF1797192286861"
+  }
+}

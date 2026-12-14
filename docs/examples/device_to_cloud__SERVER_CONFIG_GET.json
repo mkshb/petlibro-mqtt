@@ -1,0 +1,9 @@
+{
+  "topic": "dl/PLLB001/LB0102030000DEADBEEF/device/config/post",
+  "payload": {
+    "cmd": "SERVER_CONFIG_GET",
+    "seq": 410,
+    "ts": 1797191894833,
+    "msgId": "LB0102030000DEADBEEF1797191894833"
+  }
+}

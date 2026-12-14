@@ -1,0 +1,238 @@
+# Architecture and decisions
+
+Status: phases 1 to 3 and 5 implemented (entities, commands, settings, cloud
+relay, camera). Phase 4 (account) postponed.
+The decisions were made on 2026-12-13.
+
+## Goal
+
+A Home Assistant integration for PETLIBRO devices (Luma litter box first) that
+receives state **locally over MQTT within about 1 s** and controls the device
+locally. The **Petlibro cloud keeps working**: app, camera live view, firmware
+updates and features we do not know yet. The integration is meant to be
+published (HACS), so setup has to be manageable for other users.
+
+## Why a separate integration
+
+| Option | Why not |
+|---|---|
+| Add Luma to `smcneece/petlibro-local` | That project *replaces* the cloud: it captures credentials, answers time and config itself, has its own scheduler and UI. Keeping the cloud contradicts its design, and the Luma is not there yet. |
+| Add a local path to `jjjonesjr33/petlibro` | That integration is cloud-only. A local MQTT path with network and broker requirements is a major change in the opposite direction and a support burden for the maintainers. |
+| **Own integration (`petlibro_mqtt`)** | Local first (`iot_class: local_push`), cloud only as an optional extra. |
+
+The cloud integration can still run next to this one for cloud-only data such
+as visit history.
+
+## Data flow
+
+```
+                 tcp/1883 (DNAT or DNS override, 8883 blocked)
+   Luma ───────────────────────────────▶ local Mosquitto (HA's broker)
+                                             ▲            │
+                         HA MQTT integration │            │ dl/PLLB001/<SN>/device/#
+                                             │            ▼
+                                     ┌──────────────────────────┐
+                                     │ petlibro_mqtt            │
+                                     │  · entities (state)      │
+                                     │  · commands              │
+                                     │  · cloud relay (opt-out) │──TLS 8883──▶ Petlibro cloud
+                                     └──────────────────────────┘   (as the device)
+```
+
+### The integration is the cloud bridge
+
+Instead of a Mosquitto bridge (needs `.conf` files, topic maps and stunnel for
+the pinned certificate), the integration relays between the local broker and
+the cloud itself:
+
+- It connects to the cloud **as the device** (device username/password,
+  `clientId` = serial, `cleansession false`, keepalive 100 s).
+- Uplink `dl/<model>/<SN>/device/+/post`: local → cloud.
+- Downlink `.../device/{service,event,ntp,config,system}/sub` and
+  `dl/<model>/device/broadcast/sub`: cloud → local.
+- **`device/ota/sub` is not relayed by default.** A firmware update could
+  remove the plain-1883 fallback and end local operation. For a wanted update,
+  let the device connect to the cloud directly for a moment, or turn on an
+  explicit "allow firmware updates" option.
+- TLS, checked against a pinned public key (base64 SHA-256 of the leaf
+  certificate's SubjectPublicKeyInfo) plus the host name in the certificate,
+  before the login is sent. SNI `mqtt.us.petlibro.com`. A key pin survives a
+  certificate renewal that keeps the key; otherwise the new pin goes into the
+  advanced options. Validity dates are not checked.
+- Addresses: the public addresses DNS returns for `mqtt.us.petlibro.com`, then
+  the shipped anycast addresses. Private or local DNS answers are ignored, so a
+  local DNS override that points the host at HA does not make the integration
+  connect to itself. Host name and pins can be changed in the advanced options.
+- Uplink messages are dropped, not queued, while the cloud is not connected.
+- Actions from the cloud (`DEVICE_EXECUTE_SERVICE`: clean, empty, level,
+  stop) older than 120 s are dropped and logged: the cloud keeps them in the
+  persistent session while the relay is off and delivers them later. Settings
+  pass even when late.
+- Repairs: a refused login (wrong device credentials) stops the relay until the
+  options are saved again; a key mismatch keeps retrying. Both raise a repair
+  issue. A diagnostic sensor shows the relay status.
+- Only one connection per serial is possible at the cloud. Any other bridge
+  using that serial must be stopped first.
+- Trade-off: while HA restarts the device looks offline in the app. The device
+  keeps working.
+- The relay can be switched off for users who want no cloud at all. Then the
+  integration answers the device's time request (`NTP`) itself, with Home
+  Assistant's time zone; without that answer the device drops its connection
+  every 30 s (see `protocol.md`). Nobody answers `SERVER_CONFIG_GET` and the
+  rest, and the pet list never arrives. Clock and sleep mode keep working
+  (tested 2026-12-14); the camera in the app does not. The relay sensor shows
+  "off".
+- The relay unsubscribes wildcard filters the device may have left in the
+  shared persistent session (`dl/<model>/<SN>/device/+/sub`, `…/device/#`,
+  `…/#`). Otherwise the cloud delivers matching messages twice, and
+  `device/ota/sub` too.
+
+## Layers
+
+```
+custom_components/petlibro_mqtt/
+  manifest.json        dependencies: ["mqtt"], iot_class local_push,
+                       "mqtt": ["dl/+/+/device/heart/post"] for discovery
+                       (heartbeat every 90 s, so few discovery flows)
+  __init__.py          setup/unload, one entry per device
+  config_flow.py       MQTT discovery + manual (model, serial), options
+  coordinator.py       subscribes dl/<model>/<SN>/device/+/post, keeps the
+                       state, saves it (Store) so values survive a restart,
+                       online = a message within the last 5 min; answers
+                       the device's time request while the relay is off
+  relay.py             optional cloud relay: local broker <-> cloud, status,
+                       repair issues
+  login_capture.py     reads a device's MQTT login (config flow)
+  camera.py            camera entity: live view and still picture via kalay/
+  kalay/               camera LAN client (Kalay/TUTK, Python port of the
+                       go2rtc petlibro:// source), no HA imports: client,
+                       assembler, MPEG-TS muxer, local live view server
+  hub.py               shared by all entries: loaded devices, broadcast dedup
+  pet_entities.py      the Pets entry: one HA device per pet, across devices
+  cloud_mqtt.py        cloud MQTT client (paho, key pinning, addresses), no
+                       HA imports
+  descriptions.py      entity description classes, ModelDefinition
+  entity.py, sensor.py, binary_sensor.py, switch.py, select.py, number.py,
+  button.py, time.py   entity platforms, driven by model descriptions
+  diagnostics.py       redacted (serial, credentials, tokens, UID, SSID)
+  protocol/            pure Python, no HA imports, unit-tested
+    messages.py        topics, payload parsing, dedup (topic + payload)
+    state.py           merges pushes, derives activity, end of operations
+    ntp.py             answer to the time request (time zone, DST)
+  models/
+    pllb001.py         Luma: entity descriptions, writable fields, actions
+  cloud/               optional Petlibro account (later)
+  translations/        en, de
+```
+
+New models are new files under `models/`. The protocol layer is shared.
+
+## Setup for users (target)
+
+The network part is described for users in `network-setup.md`.
+
+1. **Network, once (unavoidable).** Redirect the device's `tcp/1883` to the
+   HA broker, with source DNAT (most reliable, since the device has
+   hard-coded DNS servers) or a DNS override. Block `tcp/8883` for the device
+   so it falls back to 1883. Do **not** block the device's internet access
+   entirely: the TUTK live view and image uploads need it.
+2. **Device login on the broker.** On HAOS with the Mosquitto add-on, the
+   integration adds it through the Supervisor (like Z-Wave JS/Matter manage
+   their add-ons). With your own broker, add it by hand.
+3. **Device credentials**, one of:
+   - captured in the config flow (`login_capture.py`): the router points the
+     device at Home Assistant for a moment, the integration reads the CONNECT
+     (and the model from the SUBSCRIBE) on its own port and hangs up,
+   - from the cloud, if the API provides them (`DeviceMqttConfig` exists in the
+     app; still to be checked),
+   - entered by hand in the cloud relay options.
+4. Add the integration. The device is discovered from its MQTT topic.
+
+Best case on HAOS: router rule, install, enter a Petlibro (second) account, done.
+
+## Several devices
+
+Everything is laid out for several devices, also of the same model (two
+Lumas, two fountains):
+
+- One config entry per device (unique ID = serial number). Subscriptions,
+  commands, saved state, repair issues and diagnostics are per entry.
+- Entity unique IDs contain the serial number. The first device of a model is
+  named after the model ("Luma"); every further one gets the end of its
+  serial number ("Luma 7F47"), so entity IDs stay readable.
+- Cloud relay: one cloud connection per device, with its own credentials.
+  The cloud's broadcast to all devices of a model (`dl/<model>/device/broadcast/sub`)
+  arrives at every relay; the hub (`hub.py`) passes it to the local broker
+  only once.
+- The hub (`hass.data[DOMAIN]`) knows every loaded device coordinator. It is
+  what the Pets entry reads.
+
+## Pets
+
+**Source.** The cloud sends the pets bound to a device with
+`PET_PROFILE_SERVICE` (id, name, re-identification features; see
+`protocol.md`). The device entry reads it on `service/sub` and saves it. No
+Petlibro account is needed, but a cloud connection is: the list only comes
+from the cloud, so without the cloud relay (or another bridge) there are no
+pets. Weight, birthday, breed and photo stay in the cloud. The Luma has a
+diagnostic "Pets" sensor (number of bound pets).
+
+**The Pets entry.** Since Home Assistant 2026.10 a device belongs to exactly
+one config entry. A cat that uses two litter boxes and a fountain must still
+be one device, so the pet devices belong to a separate config entry
+(`unique_id` `pets`, `data.entry_type` `pets`). When the first device reports
+a pet, a discovery flow offers it; the user confirms once. To not have it,
+ignore the discovery: a deleted Pets entry is offered again.
+`pet_entities.py`:
+
+- one device per pet, identifier `pet_<id>`, named like the pet in the app
+  (renames in the app are followed);
+- per device that knows the pet: that device's pet sensors (the model's
+  `pet_sensors`), named after the device, e.g. "Cat A Last visit (Luma)"
+  (follows renames of the device in Home Assistant);
+- across devices: summaries, e.g. "Cat A Visits today" (sum over all
+  litter boxes) and "Cat A Last visit" (latest of them).
+
+A pet unbound from one device loses that device's sensors; a pet no device
+knows loses its device. Removing waits until every enabled device entry is
+loaded and has sent its list, so a device that starts late does not cost its
+pets their history. A deleted device entry takes its sensors along.
+
+Luma sensors per pet: last visit, visits today, weight, recognition features.
+Only the last one has data so far; the others are placeholders until real
+visits have been captured (see `ideas.md`).
+
+## Optional Petlibro account
+
+Only for things MQTT does not carry: the device name from the app, pet
+details (weight, photo), the TUTK `authKey` for the camera
+(`/device/device/getP2pInfo`), maybe the device MQTT credentials.
+
+- Petlibro allows **one session per account**: logging in with the main
+  account kicks out the app or another integration. Devices can be shared with
+  **up to 5 accounts**, so the docs recommend a second account.
+
+## Camera
+
+See `camera.md`. A separate phase. No vendor libraries in the repo.
+
+## Phases
+
+1. Skeleton, protocol layer and tests (sanitized fixture), read-only entities
+   from `ATTR_PUSH_EVENT` / `DEVICE_EXECUTE_EVENT`.
+2. Commands (`DEVICE_EXECUTE_SERVICE`, `ATTR_SET_SERVICE`). Needs a broker user
+   with write access to `dl/<model>/<SN>/device/service/sub`. To verify: the
+   cloud ignores replies to commands it did not send.
+3. Cloud relay in the integration (replaces any Mosquitto bridge). Options:
+   relay on/off, device user name and password (entered by hand for now).
+4. Optional Petlibro account (device name, pet details, credentials, camera
+   `authKey`). Postponed: pet names come over MQTT.
+5. Camera live view (TUTK, LAN): own Python client (`kalay/`), still picture
+   and live view, see `camera.md`.
+
+## Publishing rules
+
+- Never commit raw captures (`local/` is git-ignored). Use
+  `tools/sanitize_capture.py` for fixtures.
+- No TUTK/vendor binaries, no product images (no rights).
+- README states clearly: unofficial, not affiliated with PETLIBRO.

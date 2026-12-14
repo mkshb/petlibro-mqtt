@@ -1,0 +1,112 @@
+"""Entity descriptions shared by all models."""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from datetime import datetime
+from typing import TYPE_CHECKING, Any
+
+from homeassistant.components.binary_sensor import BinarySensorEntityDescription
+from homeassistant.components.button import ButtonEntityDescription
+from homeassistant.components.number import NumberEntityDescription
+from homeassistant.components.select import SelectEntityDescription
+from homeassistant.components.sensor import SensorEntityDescription
+from homeassistant.components.switch import SwitchEntityDescription
+from homeassistant.components.time import TimeEntityDescription
+from homeassistant.const import EntityCategory
+from homeassistant.helpers.typing import StateType
+
+from .protocol import DeviceState, Pet
+
+if TYPE_CHECKING:
+    from .coordinator import PetlibroCoordinator
+
+
+@dataclass(frozen=True, kw_only=True)
+class PetlibroSensorDescription(SensorEntityDescription):
+    """A sensor read from the device state."""
+
+    value_fn: Callable[[DeviceState], StateType | datetime]
+    attributes_fn: Callable[[DeviceState], dict[str, Any] | None] | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class PetlibroPetSensorDescription(SensorEntityDescription):
+    """A sensor about one pet, shown on the pet's own device."""
+
+    value_fn: Callable[[DeviceState, Pet], StateType | datetime]
+
+
+@dataclass(frozen=True, kw_only=True)
+class PetlibroBinarySensorDescription(BinarySensorEntityDescription):
+    """A binary sensor read from the device state."""
+
+    value_fn: Callable[[DeviceState], bool | None]
+    attributes_fn: Callable[[DeviceState], dict[str, Any] | None] | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class PetlibroButtonDescription(ButtonEntityDescription):
+    """A button that sends a command."""
+
+    press_fn: Callable[[PetlibroCoordinator], Awaitable[None]]
+
+
+@dataclass(frozen=True, kw_only=True)
+class PetlibroSwitchDescription(SwitchEntityDescription):
+    """A boolean setting (ATTR_SET_SERVICE {field: bool}).
+
+    `value_fn` replaces reading `field` when the device reports the effect
+    elsewhere.
+    """
+
+    field: str
+    value_fn: Callable[[DeviceState], bool | None] | None = None
+    entity_category: EntityCategory | None = EntityCategory.CONFIG
+
+
+@dataclass(frozen=True, kw_only=True)
+class PetlibroSelectDescription(SelectEntityDescription):
+    """A setting with fixed values. `values` maps option -> device value."""
+
+    field: str  # dotted path for nested objects, e.g. petAlgo.reidThreshold
+    values: dict[str, Any]
+    entity_category: EntityCategory | None = EntityCategory.CONFIG
+
+
+@dataclass(frozen=True, kw_only=True)
+class PetlibroNumberDescription(NumberEntityDescription):
+    """A numeric setting. Device value = shown value * scale."""
+
+    field: str
+    scale: int = 1
+    entity_category: EntityCategory | None = EntityCategory.CONFIG
+
+
+@dataclass(frozen=True, kw_only=True)
+class PetlibroTimeDescription(TimeEntityDescription):
+    """A time of day. The state has only `utc_field`; both are sent."""
+
+    local_field: str
+    utc_field: str
+    entity_category: EntityCategory | None = EntityCategory.CONFIG
+
+
+@dataclass(frozen=True, kw_only=True)
+class ModelDefinition:
+    """Everything the integration knows about one device model."""
+
+    model: str  # model code in the MQTT topic, e.g. PLLB001
+    name: str  # product name for the device registry
+    default_name: str  # short device name
+    sensors: tuple[PetlibroSensorDescription, ...] = ()
+    pet_sensors: tuple[PetlibroPetSensorDescription, ...] = ()
+    binary_sensors: tuple[PetlibroBinarySensorDescription, ...] = ()
+    buttons: tuple[PetlibroButtonDescription, ...] = ()
+    switches: tuple[PetlibroSwitchDescription, ...] = ()
+    selects: tuple[PetlibroSelectDescription, ...] = ()
+    numbers: tuple[PetlibroNumberDescription, ...] = ()
+    times: tuple[PetlibroTimeDescription, ...] = ()
+    # A camera reachable on the LAN (Kalay/TUTK, see kalay/).
+    has_camera: bool = False

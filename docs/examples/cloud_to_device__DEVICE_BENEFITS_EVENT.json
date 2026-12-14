@@ -1,0 +1,21 @@
+{
+  "topic": "dl/PLLB001/LB0102030000DEADBEEF/device/event/sub",
+  "payload": {
+    "benefitsType": "FREE",
+    "key": "<redacted>",
+    "timeWindows": [
+      {
+        "start": "07:00",
+        "end": "06:59",
+        "imagesLimit": 2000,
+        "videosLimit": 0,
+        "isAllDay": false
+      }
+    ],
+    "code": 0,
+    "cmd": "DEVICE_BENEFITS_EVENT",
+    "ts": 1797191954612,
+    "msgId": "b29798d9f9684365a4ac09f0388b07ad",
+    "linkId": "f0d638f9aa27bb42e0c623edc547f07b"
+  }
+}

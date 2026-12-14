@@ -1,0 +1,22 @@
+{
+  "topic": "dl/PLLB001/LB0102030000DEADBEEF/device/event/post",
+  "payload": {
+    "cmd": "DIAG_LOG_REPORT_EVENT",
+    "msgId": "LB0102030000DEADBEEF1797191888913",
+    "log": {
+      "TS": "2026-12-13 19:57:53",
+      "TYPE": "MQTT",
+      "ERR": 372,
+      "STG": "MQTT Running",
+      "CODE": 51,
+      "SUB_CODE": 0,
+      "MSG": "MQTT connection lost",
+      "DNS": "8.8.8.8,114.114.114.114,1.1.1.1,192.0.2.1",
+      "MQTT_ADDR": "mqtt.us.petlibro.com",
+      "MQTT_PORT": "8883",
+      "SEQ": "F"
+    },
+    "seq": 381,
+    "ts": 1797191888913
+  }
+}

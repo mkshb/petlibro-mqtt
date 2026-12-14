@@ -1,0 +1,97 @@
+"""PETLIBRO devices over the local MQTT broker."""
+
+from __future__ import annotations
+
+import logging
+
+from homeassistant.components import mqtt
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import Platform
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.device_registry import DeviceEntry
+
+from .const import CONF_CLOUD_RELAY, CONF_MODEL, CONF_SERIAL, DOMAIN
+from .coordinator import PetlibroCoordinator
+from .hub import async_get_hub
+from .models import MODELS
+from .pet_entities import PET_PREFIX, is_pets_entry, pet_id_of
+from .relay import CloudRelay
+
+_LOGGER = logging.getLogger(__name__)
+
+PLATFORMS: list[Platform] = [
+    Platform.BINARY_SENSOR,
+    Platform.BUTTON,
+    Platform.CAMERA,
+    Platform.NUMBER,
+    Platform.SELECT,
+    Platform.SENSOR,
+    Platform.SWITCH,
+    Platform.TIME,
+]
+PETS_PLATFORMS: list[Platform] = [Platform.SENSOR]
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Set up one device, or the Pets entry."""
+    hub = async_get_hub(hass)
+    if is_pets_entry(entry):
+        entry.runtime_data = hub
+        await hass.config_entries.async_forward_entry_setups(entry, PETS_PLATFORMS)
+        return True
+
+    if entry.data[CONF_MODEL] not in MODELS:
+        _LOGGER.error("Unsupported model %s", entry.data[CONF_MODEL])
+        return False
+    if not await mqtt.async_wait_for_mqtt_client(hass):
+        raise ConfigEntryNotReady("MQTT integration is not available")
+
+    coordinator = PetlibroCoordinator(hass, entry)
+    await coordinator.async_start()
+    entry.runtime_data = coordinator
+    entry.async_on_unload(coordinator.async_stop)
+    if entry.options.get(CONF_CLOUD_RELAY):
+        relay = CloudRelay(
+            hass,
+            entry,
+            coordinator.model.model,
+            coordinator.serial,
+            coordinator.async_update_listeners,
+        )
+        coordinator.relay = relay
+        await relay.async_start()
+        entry.async_on_unload(relay.async_stop)
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    entry.async_on_unload(hub.async_register(coordinator))
+    return True
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Unload a device or the Pets entry."""
+    platforms = PETS_PLATFORMS if is_pets_entry(entry) else PLATFORMS
+    return await hass.config_entries.async_unload_platforms(entry, platforms)
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """A device entry was deleted: drop its sensors from the pets."""
+    if is_pets_entry(entry):
+        return
+    marker = f"_{entry.data[CONF_SERIAL]}_"
+    registry = er.async_get(hass)
+    for pets_entry in hass.config_entries.async_entries(DOMAIN):
+        if not is_pets_entry(pets_entry):
+            continue
+        for entity in er.async_entries_for_config_entry(registry, pets_entry.entry_id):
+            if entity.unique_id.startswith(PET_PREFIX) and marker in entity.unique_id:
+                registry.async_remove(entity.entity_id)
+
+
+async def async_remove_config_entry_device(
+    hass: HomeAssistant, entry: ConfigEntry, device: DeviceEntry
+) -> bool:
+    """Allow removing a pet device that no loaded device knows."""
+    if not is_pets_entry(entry) or (pet_id := pet_id_of(device)) is None:
+        return False
+    return pet_id not in async_get_hub(hass).pets()

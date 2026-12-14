@@ -1,0 +1,11 @@
+{
+  "topic": "dl/PLLB001/LB0102030000DEADBEEF/device/service/sub",
+  "payload": {
+    "p2pType": "TUTK",
+    "code": 0,
+    "cmd": "P2P_SERVICE",
+    "ts": 1797191955562,
+    "msgId": "76db4c9522b9410396631d9396acf433",
+    "linkId": "cfbe9bb97cad871ad9e098c4065920e6"
+  }
+}

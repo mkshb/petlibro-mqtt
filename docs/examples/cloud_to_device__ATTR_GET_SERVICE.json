@@ -1,0 +1,9 @@
+{
+  "topic": "dl/PLLB001/LB0102030000DEADBEEF/device/service/sub",
+  "payload": {
+    "cmd": "ATTR_GET_SERVICE",
+    "ts": 1797191655217,
+    "msgId": "10fa8a60-35cd-44ee-a4af-2e56e70d333b",
+    "linkId": "1b83956e43688b3021611f969fe53327"
+  }
+}

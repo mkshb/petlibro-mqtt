@@ -1,0 +1,15 @@
+# Private working material: raw captures (contain tokens, cloud keys and
+# serial numbers), infrastructure notes, credentials. Never commit.
+local/
+CLAUDE.local.md
+*.jsonl
+!tests/fixtures/*.jsonl
+*.log
+*creds*
+*-pass
+
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+.ruff_cache/

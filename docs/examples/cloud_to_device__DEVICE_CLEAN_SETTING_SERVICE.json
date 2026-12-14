@@ -1,0 +1,10 @@
+{
+  "topic": "dl/PLLB001/LB0102030000DEADBEEF/device/service/sub",
+  "payload": {
+    "cmd": "DEVICE_CLEAN_SETTING_SERVICE",
+    "ts": 1797192475197,
+    "msgId": "b6f47de42a0c41fdb70ba19f8868ac40",
+    "cleanPlan": [],
+    "linkId": "c3565de72d154a11acb12aaf632988e1"
+  }
+}

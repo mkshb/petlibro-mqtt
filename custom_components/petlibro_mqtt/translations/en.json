@@ -1,0 +1,407 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "title": "Add a PETLIBRO device",
+        "description": "Devices that send to the MQTT broker of Home Assistant are found automatically. If yours is not, the network is probably not set up yet, or the broker does not know the device's login. See the [network setup guide]({guide_url}).",
+        "menu_options": {
+          "manual": "Enter model and serial number",
+          "capture": "Capture the device's login"
+        }
+      },
+      "confirm": {
+        "description": "Add {name} ({model}, serial number {serial})?"
+      },
+      "pets": {
+        "title": "Pets",
+        "description": "A PETLIBRO device knows your pets. Add one device per pet to Home Assistant? Each pet's device gathers what every PETLIBRO device reports about it."
+      },
+      "manual": {
+        "title": "Enter the device",
+        "description": "The device must already send to the MQTT broker of Home Assistant. See the [network setup guide]({guide_url}).",
+        "data": {
+          "model": "Model",
+          "serial": "Serial number"
+        },
+        "data_description": {
+          "model": "The model code from the MQTT topic, for example PLLB001 for the Luma.",
+          "serial": "The serial number from the MQTT topic dl/<model>/<serial>/device/…"
+        }
+      },
+      "capture": {
+        "title": "Capture the device's login",
+        "description": "The device logs in to the broker with its own user name and password. To read them, Home Assistant listens for a moment on the port below, and the router sends the device there instead of to the broker:\n\n1. Point the router's redirect for the device (TCP 1883) at **{ip}** and the port below. Keep port 8883 blocked.\n2. The device usually connects again within a minute. If it does not, switch it off and on.\n3. Home Assistant waits up to 10 minutes for the login.\n\nAfterwards point the redirect back at your broker. See the [network setup guide]({guide_url}).",
+        "data": {
+          "port": "Port"
+        },
+        "data_description": {
+          "port": "A free port on Home Assistant. Not 1883 if the broker runs on the same host."
+        }
+      },
+      "capture_done": {
+        "title": "Login captured",
+        "description": "Device {serial} ({model}) logged in with:\n\n- user name: `{username}`\n- password: `{password}`\n\nAdd this login to your MQTT broker (Mosquitto add-on: Configuration → Logins), then point the router's redirect back at the broker. The device usually connects again by itself; if not, switch it off and on.\n\nWhen you submit, the login is saved with the device for the cloud relay (in the device's options)."
+      }
+    },
+    "error": {
+      "invalid_serial": "The serial number may only contain letters and digits (8 to 40 characters)."
+    },
+    "abort": {
+      "already_configured": "This device is already set up.",
+      "invalid_discovery_info": "The MQTT message is not from a PETLIBRO device.",
+      "mqtt_not_available": "The MQTT integration is not set up or not running. Set it up first, then add the device.",
+      "not_supported": "This PETLIBRO model is not supported yet.",
+      "capture_timeout": "No device logged in within 10 minutes. Check the redirect and switch the device off and on.",
+      "capture_port_error": "Home Assistant cannot listen on port {port}. Choose another port.",
+      "login_saved": "The login was saved with the existing device."
+    },
+    "progress": {
+      "capture": "Waiting for the device on {ip}, port {port}. Point the redirect there. The device usually connects again within a minute; if not, switch it off and on."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "activity": {
+        "name": "Activity",
+        "state": {
+          "idle": "Idle",
+          "cleaning": "Cleaning",
+          "leveling": "Leveling",
+          "emptying": "Emptying",
+          "paused": "Paused",
+          "stopping": "Stopping",
+          "working": "Working"
+        }
+      },
+      "last_clean": {
+        "name": "Last cleaning"
+      },
+      "filter_replacement": {
+        "name": "Filter replacement due"
+      },
+      "odor_control_trigger": {
+        "name": "Odor control trigger",
+        "state": {
+          "smart": "Smart",
+          "period": "Schedule",
+          "manual": "Manual"
+        }
+      },
+      "wifi_signal": {
+        "name": "Wi-Fi signal"
+      },
+      "cloud_relay": {
+        "name": "Cloud relay",
+        "state": {
+          "off": "Off",
+          "connecting": "Connecting",
+          "connected": "Connected",
+          "disconnected": "Disconnected",
+          "auth_failed": "Login refused",
+          "certificate_mismatch": "Certificate mismatch"
+        }
+      },
+      "pets": {
+        "name": "Pets"
+      },
+      "pet_last_visit": {
+        "name": "Last visit ({device})"
+      },
+      "pet_visits_today": {
+        "name": "Visits today ({device})"
+      },
+      "pet_weight": {
+        "name": "Weight ({device})"
+      },
+      "pet_recognition_features": {
+        "name": "Recognition features ({device})"
+      },
+      "pet_summary_last_visit": {
+        "name": "Last visit"
+      },
+      "pet_summary_visits_today": {
+        "name": "Visits today"
+      }
+    },
+    "binary_sensor": {
+      "cat_inside": {
+        "name": "Cat inside"
+      },
+      "cat_nearby": {
+        "name": "Cat nearby"
+      },
+      "door": {
+        "name": "Door"
+      },
+      "waste_bin_full": {
+        "name": "Waste bin full"
+      },
+      "waste_bin_missing": {
+        "name": "Waste bin missing"
+      },
+      "low_litter": {
+        "name": "Low litter"
+      },
+      "odor_control": {
+        "name": "Odor control"
+      },
+      "auto_clean_paused": {
+        "name": "Automatic cleaning paused",
+        "state_attributes": {
+          "reason_codes": {
+            "name": "Reason codes"
+          }
+        }
+      },
+      "weight_sensor_error": {
+        "name": "Weight sensor error"
+      },
+      "weight_abnormal": {
+        "name": "Weight abnormal"
+      },
+      "door_motor_stuck": {
+        "name": "Door motor stuck"
+      },
+      "cleaning_interrupted": {
+        "name": "Cleaning interrupted"
+      }
+    },
+    "button": {
+      "clean": {
+        "name": "Clean"
+      },
+      "level": {
+        "name": "Level litter"
+      },
+      "empty": {
+        "name": "Empty all litter"
+      },
+      "cancel": {
+        "name": "Cancel current operation"
+      }
+    },
+    "switch": {
+      "odor_control_manual": {
+        "name": "Manual odor control"
+      },
+      "auto_clean": {
+        "name": "Automatic cleaning"
+      },
+      "avoid_repeat_clean": {
+        "name": "Avoid repeated cleaning"
+      },
+      "waste_cover_assist": {
+        "name": "Waste cover assist"
+      },
+      "odor_control_auto": {
+        "name": "Automatic odor control"
+      },
+      "odor_control_timer_off": {
+        "name": "Odor control timed shut-off"
+      },
+      "odor_control_after_use": {
+        "name": "Odor control after use"
+      },
+      "indicator_lights": {
+        "name": "Indicator lights"
+      },
+      "sound": {
+        "name": "Sound"
+      },
+      "child_lock": {
+        "name": "Child lock"
+      },
+      "sleep_mode": {
+        "name": "Sleep mode"
+      },
+      "sleep_mode_clean": {
+        "name": "Cleaning in sleep mode"
+      },
+      "sleep_mode_odor_control": {
+        "name": "Odor control in sleep mode"
+      },
+      "camera": {
+        "name": "Camera"
+      },
+      "fill_light": {
+        "name": "Fill light"
+      },
+      "audio_recording": {
+        "name": "Audio recording"
+      },
+      "pet_detection": {
+        "name": "Pet detection"
+      }
+    },
+    "select": {
+      "clean_mode": {
+        "name": "Cleaning mode",
+        "state": {
+          "auto": "Automatic",
+          "schedule": "Scheduled"
+        }
+      },
+      "odor_control_mode": {
+        "name": "Odor control mode",
+        "state": {
+          "smart": "During cleaning",
+          "schedule": "Schedule"
+        }
+      },
+      "odor_control_fan_speed": {
+        "name": "Odor control fan speed",
+        "state": {
+          "low": "Low",
+          "high": "High"
+        }
+      },
+      "odor_control_manual_fan_speed": {
+        "name": "Manual odor control fan speed",
+        "state": {
+          "low": "Low",
+          "high": "High"
+        }
+      },
+      "odor_control_timer_off_interval": {
+        "name": "Odor control shut-off after",
+        "state": {
+          "5": "5 min",
+          "10": "10 min",
+          "15": "15 min",
+          "30": "30 min",
+          "60": "60 min",
+          "120": "120 min"
+        }
+      },
+      "night_vision": {
+        "name": "Night vision",
+        "state": {
+          "black_white": "Black and white",
+          "full_color": "Full color"
+        }
+      },
+      "pet_recognition": {
+        "name": "Pet recognition sensitivity",
+        "state": {
+          "low": "Low",
+          "medium": "Medium",
+          "high": "High"
+        }
+      },
+      "camera_active_hours": {
+        "name": "Camera active hours",
+        "state": {
+          "all_day": "All day",
+          "custom": "Custom"
+        }
+      },
+      "sleep_mode_hours": {
+        "name": "Sleep mode hours",
+        "state": {
+          "all_day": "All day",
+          "custom": "Custom"
+        }
+      }
+    },
+    "number": {
+      "clean_delay": {
+        "name": "Cleaning delay"
+      },
+      "volume": {
+        "name": "Volume"
+      }
+    },
+    "time": {
+      "sleep_mode_start": {
+        "name": "Sleep mode start"
+      },
+      "sleep_mode_end": {
+        "name": "Sleep mode end"
+      },
+      "odor_control_schedule_start": {
+        "name": "Odor control schedule start"
+      },
+      "odor_control_schedule_end": {
+        "name": "Odor control schedule end"
+      },
+      "camera_start": {
+        "name": "Camera active from"
+      },
+      "camera_end": {
+        "name": "Camera active until"
+      }
+    },
+    "camera": {
+      "camera": {
+        "name": "Camera"
+      }
+    }
+  },
+  "exceptions": {
+    "no_reply": {
+      "message": "The device did not answer {command}. Is it online, and may Home Assistant's MQTT user write to dl/<model>/<serial>/device/service/sub?"
+    },
+    "command_rejected": {
+      "message": "The device refused {command} (code {code}: {message})."
+    },
+    "nothing_to_cancel": {
+      "message": "Nothing to cancel: the device is idle."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Cloud relay",
+        "description": "The relay keeps the PETLIBRO cloud and app connected while the device talks only to the local broker. It logs in to the cloud as the device, so turn off any other bridge for this device first and keep port 8883 blocked for the device. Needs the device's own MQTT login (not your app account). Home Assistant's MQTT user must be allowed to write to dl/<model>/<serial>/device/+/sub and dl/<model>/device/broadcast/sub.",
+        "data": {
+          "cloud_relay": "Relay to the PETLIBRO cloud",
+          "device_username": "Device user name",
+          "device_password": "Device password",
+          "camera_host": "Device address (camera)"
+        },
+        "data_description": {
+          "cloud_relay": "Off: the device works locally, the app shows it as offline.",
+          "device_username": "The user name the device uses for the cloud broker.",
+          "device_password": "The password the device uses for the cloud broker.",
+          "camera_host": "IP address of the device in your network, for its camera picture. The camera itself is found once the device has restarted after this version was installed."
+        },
+        "sections": {
+          "advanced": {
+            "name": "Advanced",
+            "description": "Leave empty for the defaults.",
+            "data": {
+              "cloud_host": "Cloud broker",
+              "cloud_key_pins": "Certificate key pins"
+            },
+            "data_description": {
+              "cloud_host": "Host name of the cloud broker. Default: {default_host}.",
+              "cloud_key_pins": "Base64 SHA-256 pins of the broker's public key, separated by commas. Only needed if PETLIBRO changes its key."
+            }
+          }
+        }
+      }
+    },
+    "error": {
+      "credentials_required": "The relay needs the device user name and password."
+    }
+  },
+  "issues": {
+    "cloud_auth_failed": {
+      "title": "Cloud relay: login refused for {name}",
+      "description": "The PETLIBRO cloud refused the device login of the relay. Check the device user name and password in the options of {name}. The relay does not retry until the options are saved again."
+    },
+    "cloud_certificate_mismatch": {
+      "title": "Cloud relay: unexpected certificate for {name}",
+      "description": "The cloud broker presented a key that does not match the pinned one, so the relay sent no login. Either something on the network intercepts the connection, or PETLIBRO changed its certificate. In the second case, enter the new key pin in the advanced options of {name}."
+    },
+    "device_silent": {
+      "title": "{name} sends nothing to the local broker",
+      "description": "Home Assistant has not heard from {name} for more than {minutes} minutes. If the device is switched on, it probably does not reach your MQTT broker any more. Common causes: the router rules were lost (e.g. after an update), the device got a new IP address, or the broker refuses its login. In the MQTT integration you can listen to `{topic}` to check. This notice goes away by itself as soon as the device sends again."
+    },
+    "cloud_session_conflict": {
+      "title": "Cloud relay for {name}: another connection uses the device",
+      "description": "The PETLIBRO cloud keeps dropping the relay's connection shortly after it is made. The cloud accepts only one connection per device, so something else uses it: usually the device itself, because port 8883 is not blocked and it talks to the cloud directly, or another bridge (e.g. a Mosquitto bridge) for this device is still running. Block 8883 for the device or stop the other bridge."
+    }
+  }
+}

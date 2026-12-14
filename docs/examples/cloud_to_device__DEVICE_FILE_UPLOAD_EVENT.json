@@ -1,0 +1,11 @@
+{
+  "topic": "dl/PLLB001/LB0102030000DEADBEEF/device/service/sub",
+  "payload": {
+    "uploadUrl": "<redacted>",
+    "code": 0,
+    "cmd": "DEVICE_FILE_UPLOAD_EVENT",
+    "ts": 1797192134789,
+    "msgId": "LB0102030000DEADBEEF1797192133996",
+    "linkId": "c8c5e49dc5f83efb51e9d14ed8771da3"
+  }
+}

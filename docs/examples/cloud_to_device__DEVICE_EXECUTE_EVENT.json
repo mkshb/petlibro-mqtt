@@ -1,0 +1,10 @@
+{
+  "topic": "dl/PLLB001/LB0102030000DEADBEEF/device/service/sub",
+  "payload": {
+    "cmd": "DEVICE_EXECUTE_EVENT",
+    "ts": 1797191782237,
+    "msgId": "LB0102030000DEADBEEF1797191778823",
+    "code": 0,
+    "linkId": "463c2efb3a569b827a4039913fbdc52d"
+  }
+}

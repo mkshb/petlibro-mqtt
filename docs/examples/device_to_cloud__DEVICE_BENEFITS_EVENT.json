@@ -1,0 +1,20 @@
+{
+  "topic": "dl/PLLB001/LB0102030000DEADBEEF/device/event/post",
+  "payload": {
+    "cmd": "DEVICE_BENEFITS_EVENT",
+    "msgId": "LB0102030000DEADBEEF1797191889016",
+    "currentImageUploadsCnt": 13,
+    "currentVideoUploadsCnt": 0,
+    "timeWindows": [
+      {
+        "startTime": "07:00",
+        "endTime": "06:59",
+        "imagesLimit": 2000,
+        "videosLimit": 0,
+        "isAllDay": false
+      }
+    ],
+    "seq": 387,
+    "ts": 1797191889016
+  }
+}

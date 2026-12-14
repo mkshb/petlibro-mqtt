@@ -1,0 +1,371 @@
+"""Device state built from the messages a device publishes.
+
+Pure Python, no Home Assistant imports.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from enum import StrEnum
+import time
+from typing import Any
+
+from .commands import STOP_PREFIX
+from .messages import Direction, Message
+from .pets import Pet
+
+# Keys every payload carries. They are not device attributes.
+META_KEYS = frozenset({"cmd", "ts", "msgId", "seq", "code", "msg", "linkId"})
+
+# An ATTR_PUSH_EVENT with at least this many attributes is a full snapshot
+# (about 120 fields). Incremental pushes carry one to five fields.
+FULL_PUSH_MIN_KEYS = 50
+
+EXEC_NORMAL = "NORMAL"
+EXEC_RUNNING = "EXEC"
+EXEC_PAUSED = "PAUSED"
+EXEC_ENDING = "ENDING"
+
+ACTION_CLEAN = "CLEAN"
+
+# The device pauses itself for about 0.1-0.2 s at the start of every clean and
+# when the drum motor current check trips. After a STOP_* it ends the
+# operation and, about 0.4 s later, starts a return-to-home phase
+# (deviceExecState ENDING) that ends about 20 s later. `stable_activity`
+# hides pauses and idle gaps shorter than this.
+GRACE_SECONDS = 2.0
+
+# execStep values. Firmware 1.0.21 sends the EXECUTE_ prefix; the short forms
+# are accepted too. EXECUTE_PROGRESS_REVERSE (drum turns back) keeps the
+# exec state the event carries.
+STEPS_RUNNING = frozenset({"EXECUTE_START", "EXECUTE_RESUME", "RESUME"})
+STEPS_PAUSED = frozenset({"EXECUTE_SUSPEND", "SUSPEND"})
+
+
+_UNSET = object()
+
+
+class Activity(StrEnum):
+    """What the device is doing, derived from exec state and action."""
+
+    IDLE = "idle"
+    CLEANING = "cleaning"
+    LEVELING = "leveling"
+    EMPTYING = "emptying"
+    PAUSED = "paused"
+    STOPPING = "stopping"  # after a STOP_*: the drum returns to its home
+    WORKING = "working"  # an action we do not know
+
+
+_ACTION_ACTIVITY = {
+    "CLEAN": Activity.CLEANING,
+    "LEVELING": Activity.LEVELING,
+    "EMPTY": Activity.EMPTYING,
+}
+
+
+@dataclass
+class DeviceState:
+    """Merged state of one device."""
+
+    attributes: dict[str, Any] = field(default_factory=dict)
+    # Keys of the last full snapshot. A key that a new snapshot no longer
+    # carries is removed (for example `deviceAction` when the device is idle).
+    # Keys that only arrive incrementally are kept.
+    full_keys: set[str] = field(default_factory=set)
+    firmware: str | None = None
+    hardware: str | None = None
+    # TUTK UID of the device's camera, from DEVICE_START_EVENT (boot only).
+    camera_uid: str | None = None
+    rssi: int | None = None
+    low_litter: bool | None = None
+    last_action: str | None = None
+    last_action_end: int | None = None  # ms since epoch
+    last_clean: int | None = None  # ms since epoch
+    # Pets bound to the device, from the cloud's PET_PROFILE_SERVICE. None
+    # until the first list was seen.
+    pets: tuple[Pet, ...] | None = None
+    # Seconds clock for the pause grace period. Not part of the state.
+    clock: Callable[[], float] = field(
+        default=time.monotonic, repr=False, compare=False
+    )
+    _paused_since: float | None = field(default=None, repr=False, compare=False)
+    # Set when an operation was stopped mid-run, until the grace period ends.
+    _stopped_at: float | None = field(default=None, repr=False, compare=False)
+    # A STOP_* was sent for the running operation.
+    _stop_requested: bool = field(default=False, repr=False, compare=False)
+    # When the last run ended, and last_clean before that end set it.
+    _finished_at: float | None = field(default=None, repr=False, compare=False)
+    _clean_before: Any = field(default=_UNSET, repr=False, compare=False)
+
+    @property
+    def has_snapshot(self) -> bool:
+        """True once a full attribute snapshot was received."""
+        return bool(self.full_keys)
+
+    @property
+    def activity(self) -> Activity | None:
+        """Current activity, None while unknown."""
+        exec_state = self.attributes.get("deviceExecState")
+        if exec_state is None:
+            return None
+        if exec_state == EXEC_NORMAL:
+            return Activity.IDLE
+        if exec_state == EXEC_PAUSED:
+            return Activity.PAUSED
+        if exec_state == EXEC_ENDING:
+            return Activity.STOPPING
+        return _ACTION_ACTIVITY.get(
+            self.attributes.get("deviceAction", ""), Activity.WORKING
+        )
+
+    def stable_activity(self) -> Activity | None:
+        """Activity without the device's short transitions.
+
+        For GRACE_SECONDS a fresh pause is shown as the running operation,
+        and the idle gap after a stop as STOPPING.
+        """
+        activity = self.activity
+        if self.grace_remaining() is None:
+            return activity
+        if activity is Activity.PAUSED:
+            return _ACTION_ACTIVITY.get(
+                self.attributes.get("deviceAction", ""), Activity.WORKING
+            )
+        return Activity.STOPPING
+
+    def grace_remaining(self) -> float | None:
+        """Seconds until a hidden transition is shown, None if there is none."""
+        activity = self.activity
+        if activity is Activity.PAUSED and self._paused_since is not None:
+            since = self._paused_since
+        elif activity is Activity.IDLE and self._stopped_at is not None:
+            since = self._stopped_at
+        else:
+            return None
+        remaining = GRACE_SECONDS - (self.clock() - since)
+        return remaining if remaining > 0 else None
+
+    def get_field(self, path: str) -> Any:
+        """Value of a field; a dotted path reads nested objects (petAlgo.x)."""
+        value: Any = self.attributes
+        for part in path.split("."):
+            if not isinstance(value, dict):
+                return None
+            value = value.get(part)
+        return value
+
+    def apply_settings(self, fields: dict[str, Any]) -> None:
+        """Take over settings the device has accepted (ATTR_SET_SERVICE).
+
+        Nested objects are merged, as the device does with petAlgo.
+        """
+        _deep_merge(self.attributes, fields)
+
+    def note_stop_requested(self) -> None:
+        """A STOP_* is about to be sent for the running operation."""
+        self._stop_requested = True
+
+    @property
+    def is_running(self) -> bool:
+        """True while an operation is in progress or paused."""
+        return self.attributes.get("deviceExecState") in (
+            EXEC_RUNNING,
+            EXEC_PAUSED,
+            EXEC_ENDING,
+        )
+
+    def apply(self, message: Message) -> bool:
+        """Apply a message the device published. Return True if state changed."""
+        if message.topic.direction is not Direction.DEVICE:
+            return False
+        before = self._fingerprint()
+        payload = message.payload
+        match message.cmd:
+            case "ATTR_PUSH_EVENT":
+                self._apply_push(payload)
+            case "DEVICE_EXECUTE_EVENT":
+                self._apply_execute(payload)
+            case "DEVICE_START_EVENT":
+                self.firmware = _str_or(payload.get("softwareVersion"), self.firmware)
+                self.hardware = _str_or(payload.get("hardwareVersion"), self.hardware)
+                uid = payload.get("uuid")
+                if isinstance(uid, str) and len(uid) == 20 and uid.isalnum():
+                    self.camera_uid = uid
+            case "HEARTBEAT":
+                if isinstance(payload.get("rssi"), int):
+                    self.rssi = payload["rssi"]
+            case "LOW_LITTER_STATE":
+                if isinstance(payload.get("currentState"), bool):
+                    self.low_litter = payload["currentState"]
+            case "AI_DETECTION_EVENTS":
+                if isinstance(payload.get("lowLitterStatus"), bool):
+                    self.low_litter = payload["lowLitterStatus"]
+        activity = self.activity
+        if activity is Activity.PAUSED:
+            if self._paused_since is None:
+                self._paused_since = self.clock()
+        else:
+            self._paused_since = None
+        if activity is not Activity.IDLE:
+            self._stopped_at = None
+        return self._fingerprint() != before
+
+    def _apply_push(self, payload: dict[str, Any]) -> None:
+        attrs = {k: v for k, v in payload.items() if k not in META_KEYS}
+        if len(attrs) >= FULL_PUSH_MIN_KEYS:
+            for key in self.full_keys - attrs.keys():
+                self.attributes.pop(key, None)
+            self.full_keys = set(attrs)
+        # The device signals the end of CLEAN and EMPTY by resetting the
+        # clean-up point to 0. It does not push `deviceExecState` incrementally.
+        finished = (
+            len(attrs) < FULL_PUSH_MIN_KEYS
+            and attrs.get("cleanUpPoint") == 0
+            and self.is_running
+        )
+        self.attributes.update(attrs)
+        if finished:
+            self._finish(self.attributes.get("deviceAction"), payload.get("ts"))
+
+    def _apply_execute(self, payload: dict[str, Any]) -> None:
+        step = payload.get("execStep")
+        raw_action = payload.get("action")
+        action = payload.get("deviceAction") or raw_action
+        stop = isinstance(raw_action, str) and raw_action.startswith(STOP_PREFIX)
+        if step == "EXECUTE_END":
+            self._finish(
+                raw_action if stop else action,
+                payload.get("execTime") or payload.get("ts"),
+            )
+            return
+        # The event's own exec state is the best source: the return phase
+        # after a STOP_* starts with EXECUTE_START and ENDING.
+        exec_state = payload.get("deviceExecState")
+        if not isinstance(exec_state, str):
+            if step in STEPS_RUNNING:
+                exec_state = EXEC_RUNNING
+            elif step in STEPS_PAUSED:
+                exec_state = EXEC_PAUSED
+        if isinstance(exec_state, str):
+            self.attributes["deviceExecState"] = exec_state
+        if isinstance(action, str):
+            self.attributes["deviceAction"] = action
+
+    def _finish(self, action: Any, at_ms: Any) -> None:
+        """An operation ended (EXECUTE_END or cleanUpPoint 0).
+
+        Three cases were observed:
+        - normal end: cleanUpPoint 0, then EXECUTE_END <action>;
+        - stopped from HA: same, then a return-to-home phase (ENDING) that
+          ends with cleanUpPoint 0 and EXECUTE_END STOP_<action>;
+        - stopped from the app: like the HA case, but only the EXECUTE_END
+          STOP_<action> 25 ms after cleanUpPoint 0 tells that it was stopped.
+        """
+        previous = self.attributes.get("deviceExecState")
+        now = self.clock()
+        is_stop = isinstance(action, str) and action.startswith(STOP_PREFIX)
+        self.attributes["deviceExecState"] = EXEC_NORMAL
+        self.attributes.pop("deviceAction", None)
+        if previous in (EXEC_RUNNING, EXEC_PAUSED):
+            self._finished_at = now
+            self._clean_before = _UNSET
+            if self._stop_requested or is_stop:
+                self._stopped_at = now
+            elif action == ACTION_CLEAN and isinstance(at_ms, int):
+                self._clean_before = self.last_clean
+                self.last_clean = at_ms
+            self._stop_requested = False
+        elif (
+            is_stop
+            and self._stopped_at is None
+            and self._finished_at is not None
+            and now - self._finished_at < GRACE_SECONDS
+        ):
+            # Stopped from the app: the run ended a moment ago without us
+            # knowing that it was stopped.
+            self._stopped_at = self._finished_at
+            if self._clean_before is not _UNSET:
+                self.last_clean = self._clean_before
+                self._clean_before = _UNSET
+        if isinstance(action, str):
+            self.last_action = action
+        if isinstance(at_ms, int):
+            self.last_action_end = at_ms
+
+    def _fingerprint(self) -> tuple[Any, ...]:
+        return (
+            repr(sorted(self.attributes.items())),
+            self.firmware,
+            self.hardware,
+            self.camera_uid,
+            self.rssi,
+            self.low_litter,
+            self.last_action,
+            self.last_action_end,
+            self.last_clean,
+        )
+
+    def as_dict(self) -> dict[str, Any]:
+        """Serialize for storage."""
+        return {
+            "attributes": self.attributes,
+            "full_keys": sorted(self.full_keys),
+            "firmware": self.firmware,
+            "hardware": self.hardware,
+            "camera_uid": self.camera_uid,
+            "low_litter": self.low_litter,
+            "last_action": self.last_action,
+            "last_action_end": self.last_action_end,
+            "last_clean": self.last_clean,
+            "pets": None if self.pets is None else [pet.as_dict() for pet in self.pets],
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> DeviceState:
+        """Restore from storage. Unknown or broken data gives an empty state."""
+        attributes = data.get("attributes")
+        full_keys = data.get("full_keys")
+        state = cls(
+            attributes=dict(attributes) if isinstance(attributes, dict) else {},
+            full_keys=set(full_keys) if isinstance(full_keys, list) else set(),
+            firmware=data.get("firmware"),
+            hardware=data.get("hardware"),
+            camera_uid=data.get("camera_uid"),
+            low_litter=data.get("low_litter"),
+            last_action=data.get("last_action"),
+            last_action_end=data.get("last_action_end"),
+            last_clean=data.get("last_clean"),
+        )
+        if isinstance(pets := data.get("pets"), list):
+            state.pets = tuple(
+                pet for pet in map(Pet.from_dict, pets) if pet is not None
+            )
+        if state.activity is Activity.PAUSED:
+            # Paused before the restart: no grace period, show it right away.
+            state._paused_since = float("-inf")
+        return state
+
+
+def settings_payload(path: str, value: Any) -> dict[str, Any]:
+    """ATTR_SET_SERVICE fields for one setting; a dotted path nests."""
+    payload: dict[str, Any] = {}
+    target = payload
+    *parents, leaf = path.split(".")
+    for part in parents:
+        target = target.setdefault(part, {})
+    target[leaf] = value
+    return payload
+
+
+def _deep_merge(target: dict[str, Any], source: dict[str, Any]) -> None:
+    for key, value in source.items():
+        if isinstance(value, dict) and isinstance(target.get(key), dict):
+            _deep_merge(target[key], value)
+        else:
+            target[key] = value
+
+
+def _str_or(value: Any, default: str | None) -> str | None:
+    return value if isinstance(value, str) and value else default
