@@ -144,7 +144,10 @@ class _TlsServer:
 
 
 @pytest.fixture
-def tls_server(tmp_path, monkeypatch: pytest.MonkeyPatch) -> Iterator:
+def tls_server(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, socket_enabled: None
+) -> Iterator:
+    # socket_enabled first: the server socket opens in this fixture.
     der, key_pem = _certificate([HOST])
     server = _TlsServer(der, key_pem, tmp_path)
     monkeypatch.setattr(cloud_mqtt, "CLOUD_PORT", server.port)
