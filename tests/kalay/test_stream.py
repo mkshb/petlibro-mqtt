@@ -11,7 +11,11 @@ from custom_components.petlibro_mqtt.kalay.assembler import VideoFrame
 from custom_components.petlibro_mqtt.kalay.client import KalayError
 from custom_components.petlibro_mqtt.kalay.stream import CameraStream
 
-pytestmark = [pytest.mark.enable_socket, pytest.mark.allow_hosts(["127.0.0.1"])]
+pytestmark = [
+    pytest.mark.enable_socket,
+    pytest.mark.allow_hosts(["127.0.0.1"]),
+    pytest.mark.usefixtures("socket_enabled"),
+]
 
 IDR = b"\x00\x00\x00\x01\x67SPS\x00\x00\x00\x01\x68PPS\x00\x00\x00\x01\x65" + b"I" * 400
 P = b"\x00\x00\x00\x01\x41" + b"p" * 300

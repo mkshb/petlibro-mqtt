@@ -26,7 +26,7 @@
         },
         "data_description": {
           "model": "The model code from the MQTT topic, for example PLLB001 for the Luma.",
-          "serial": "The serial number from the MQTT topic dl/<model>/<serial>/device/…"
+          "serial": "The serial number from the MQTT topic dl/MODEL/SERIAL/device/…"
         }
       },
       "capture": {
@@ -340,7 +340,7 @@
   },
   "exceptions": {
     "no_reply": {
-      "message": "The device did not answer {command}. Is it online, and may Home Assistant's MQTT user write to dl/<model>/<serial>/device/service/sub?"
+      "message": "The device did not answer {command}. Is it online, and may Home Assistant's MQTT user write to dl/MODEL/SERIAL/device/service/sub?"
     },
     "command_rejected": {
       "message": "The device refused {command} (code {code}: {message})."
@@ -353,7 +353,7 @@
     "step": {
       "init": {
         "title": "Cloud relay",
-        "description": "The relay keeps the PETLIBRO cloud and app connected while the device talks only to the local broker. It logs in to the cloud as the device, so turn off any other bridge for this device first and keep port 8883 blocked for the device. Needs the device's own MQTT login (not your app account). Home Assistant's MQTT user must be allowed to write to dl/<model>/<serial>/device/+/sub and dl/<model>/device/broadcast/sub.",
+        "description": "The relay keeps the PETLIBRO cloud and app connected while the device talks only to the local broker. It logs in to the cloud as the device, so turn off any other bridge for this device first and keep port 8883 blocked for the device. Needs the device's own MQTT login (not your app account). Home Assistant's MQTT user must be allowed to write to dl/MODEL/SERIAL/device/+/sub and dl/MODEL/device/broadcast/sub.",
         "data": {
           "cloud_relay": "Relay to the PETLIBRO cloud",
           "device_username": "Device user name",

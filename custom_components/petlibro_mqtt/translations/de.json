@@ -26,7 +26,7 @@
         },
         "data_description": {
           "model": "Der Modellcode aus dem MQTT-Topic, zum Beispiel PLLB001 für die Luma.",
-          "serial": "Die Seriennummer aus dem MQTT-Topic dl/<model>/<serial>/device/…"
+          "serial": "Die Seriennummer aus dem MQTT-Topic dl/MODEL/SERIAL/device/…"
         }
       },
       "capture": {
@@ -340,7 +340,7 @@
   },
   "exceptions": {
     "no_reply": {
-      "message": "Das Gerät hat auf {command} nicht geantwortet. Ist es online, und darf der MQTT-Benutzer von Home Assistant auf dl/<model>/<serial>/device/service/sub schreiben?"
+      "message": "Das Gerät hat auf {command} nicht geantwortet. Ist es online, und darf der MQTT-Benutzer von Home Assistant auf dl/MODEL/SERIAL/device/service/sub schreiben?"
     },
     "command_rejected": {
       "message": "Das Gerät hat {command} abgelehnt (Code {code}: {message})."
@@ -353,7 +353,7 @@
     "step": {
       "init": {
         "title": "Cloud-Brücke",
-        "description": "Die Brücke hält PETLIBRO-Cloud und App auf dem Laufenden, während das Gerät nur mit dem lokalen Broker spricht. Sie meldet sich als das Gerät bei der Cloud an. Schalte deshalb vorher jede andere Brücke für dieses Gerät ab und lass Port 8883 für das Gerät gesperrt. Benötigt die MQTT-Zugangsdaten des Geräts (nicht dein App-Konto). Der MQTT-Benutzer von Home Assistant muss auf dl/<model>/<serial>/device/+/sub und dl/<model>/device/broadcast/sub schreiben dürfen.",
+        "description": "Die Brücke hält PETLIBRO-Cloud und App auf dem Laufenden, während das Gerät nur mit dem lokalen Broker spricht. Sie meldet sich als das Gerät bei der Cloud an. Schalte deshalb vorher jede andere Brücke für dieses Gerät ab und lass Port 8883 für das Gerät gesperrt. Benötigt die MQTT-Zugangsdaten des Geräts (nicht dein App-Konto). Der MQTT-Benutzer von Home Assistant muss auf dl/MODEL/SERIAL/device/+/sub und dl/MODEL/device/broadcast/sub schreiben dürfen.",
         "data": {
           "cloud_relay": "Brücke zur PETLIBRO-Cloud",
           "device_username": "Benutzername des Geräts",

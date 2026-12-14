@@ -41,7 +41,13 @@ KEYFRAME = (
 TRAILER = bytes((0x4E, 0, 1, 0, 1)) + bytes(7) + struct.pack("<I", 1000)
 FIRST_SEQ = 0x4000  # receive reset boundary 0x3fff + 1
 
-pytestmark = [pytest.mark.enable_socket, pytest.mark.allow_hosts(["127.0.0.1"])]
+# socket_enabled runs after the plugins' setup hooks; the markers alone depend
+# on the order in which pytest loads the plugins.
+pytestmark = [
+    pytest.mark.enable_socket,
+    pytest.mark.allow_hosts(["127.0.0.1"]),
+    pytest.mark.usefixtures("socket_enabled"),
+]
 
 
 def _d2c(nonce: bytes, seq: int, inner: bytes) -> bytes:

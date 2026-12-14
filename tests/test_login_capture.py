@@ -143,6 +143,7 @@ async def _device(port: int, client_id: str, subscribe: bool = True) -> bytes:
 
 @pytest.mark.enable_socket
 @pytest.mark.allow_hosts(["127.0.0.1"])
+@pytest.mark.usefixtures("socket_enabled")
 async def test_capture_login() -> None:
     port = _free_port()
     capture = asyncio.create_task(
@@ -161,6 +162,7 @@ async def test_capture_login() -> None:
 
 @pytest.mark.enable_socket
 @pytest.mark.allow_hosts(["127.0.0.1"])
+@pytest.mark.usefixtures("socket_enabled")
 async def test_capture_times_out() -> None:
     with pytest.raises(TimeoutError):
         await capture_login(_free_port(), timeout=0.2, host="127.0.0.1")
