@@ -147,7 +147,7 @@ const TEXT = {
     litter: "Litter", wasteBin: "Waste bin", filter: "Filter",
     ok: "OK", low: "Low", full: "Full", missing: "Missing", due: "Due", inDays: "in {n} d", today: "today",
     lastClean: "Last cleaned {t}", never: "Not cleaned yet", offline: "Offline", catInside: "Cat inside",
-    live: "Live", stop: "Stop", sleep: "Sleep mode", noPicture: "No camera picture", cameraOff: "Camera off",
+    live: "Live", stop: "Stop", sleepSettings: "Sleep mode settings", sleepOn: "Sleep mode is on", noPicture: "No camera picture", cameraOff: "Camera off",
     confirmEmpty: "Empty all litter from the drum into the waste bin?",
     noDevice: "No PETLIBRO Luma found.", failed: "Action failed",
     cfgDevice: "Device", cfgName: "Name (optional)", cfgImage: "Picture URL instead of the camera (optional)",
@@ -164,7 +164,7 @@ const TEXT = {
     litter: "Streu", wasteBin: "Abfallbehälter", filter: "Filter",
     ok: "OK", low: "Niedrig", full: "Voll", missing: "Fehlt", due: "Fällig", inDays: "in {n} T.", today: "heute",
     lastClean: "Zuletzt gereinigt {t}", never: "Noch nicht gereinigt", offline: "Offline", catInside: "Katze drin",
-    live: "Live", stop: "Stopp", sleep: "Schlafmodus", noPicture: "Kein Kamerabild", cameraOff: "Kamera aus",
+    live: "Live", stop: "Stopp", sleepSettings: "Schlafmodus-Einstellungen", sleepOn: "Schlafmodus ist an", noPicture: "Kein Kamerabild", cameraOff: "Kamera aus",
     confirmEmpty: "Die gesamte Streu aus der Trommel in den Abfallbehälter entleeren?",
     noDevice: "Keine PETLIBRO Luma gefunden.", failed: "Aktion fehlgeschlagen",
     cfgDevice: "Gerät", cfgName: "Name (optional)", cfgImage: "Bild-URL statt der Kamera (optional)",
@@ -434,7 +434,7 @@ class PetlibroMqttLumaCard extends HTMLElement {
     const head = `
       <div class="head">
         <div class="titles"><div class="name">${esc(name)}</div><div class="sub" data-info="lastClean">${esc(sub)}</div></div>
-        ${this._map.sleep ? `<button class="iconbtn ${sleepOn ? "on" : ""}" data-toggle="sleep" aria-pressed="${sleepOn}" aria-label="${esc(t.sleep)}" title="${esc(t.sleep)}" ${this._ok("sleep") ? "" : "disabled"}><ha-icon icon="mdi:weather-night"></ha-icon></button>` : ""}
+        ${this._map.sleep ? `<button class="iconbtn ${sleepOn ? "on" : ""}" data-goto="gSleep" aria-label="${esc(t.sleepSettings)}" title="${esc(sleepOn ? t.sleepOn : t.sleepSettings)}"><ha-icon icon="mdi:weather-night"></ha-icon></button>` : ""}
       </div>`;
 
     // Problems.
@@ -474,7 +474,7 @@ class PetlibroMqttLumaCard extends HTMLElement {
           .filter(([role, , cond]) => this._map[role] && (!cond || cond(this)))
           .map(([role, kind, , short]) => this._row(role, kind, short))
           .join("");
-        return shown ? `<div class="group">${esc(t[title])}</div>${shown}` : "";
+        return shown ? `<div class="group" data-group="${title}">${esc(t[title])}</div>${shown}` : "";
       })
       .join("");
 
@@ -540,6 +540,15 @@ class PetlibroMqttLumaCard extends HTMLElement {
       ${this._live && !this._stream ? `<span class="chip loading"><ha-circular-progress indeterminate size="tiny"></ha-circular-progress></span>` : ""}`;
   }
 
+  // Open the tab that holds a group and bring the group into view.
+  _goto(group) {
+    const tab = Object.keys(TABS).find((id) => TABS[id].some(([title]) => title === group));
+    if (!tab) return;
+    this._tab = tab;
+    this._render();
+    this.shadowRoot.querySelector(`[data-group="${group}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
   _fire(type, detail) { this.dispatchEvent(new CustomEvent(type, { bubbles: true, composed: true, detail })); }
 
   async _call(domain, service, data) {
@@ -548,11 +557,12 @@ class PetlibroMqttLumaCard extends HTMLElement {
   }
 
   _onClick(ev) {
-    const el = ev.target.closest("[data-tab],[data-press],[data-toggle],[data-info],[data-live]");
+    const el = ev.target.closest("[data-tab],[data-press],[data-toggle],[data-info],[data-live],[data-goto]");
     if (!el || el.disabled) return;
     const d = el.dataset;
     if (d.live) { if (this._live) this._stopLive(); else this._startLive(); return; }
     if (d.tab) { this._tab = d.tab; this._render(); return; }
+    if (d.goto) { this._goto(d.goto); return; }
     if (d.press) {
       if (d.press === "empty" && !window.confirm(this._t.confirmEmpty)) return;
       this._call("button", "press", { entity_id: this._map[d.press] });
