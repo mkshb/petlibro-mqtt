@@ -41,9 +41,10 @@ class _Viewer:
     )
     muxer: MpegTsMuxer = field(default_factory=MpegTsMuxer)
     waiting: bool = True
+    closed: bool = False
 
     def offer(self, frame: VideoFrame) -> None:
-        if self.waiting and not frame.keyframe:
+        if self.closed or (self.waiting and not frame.keyframe):
             return
         if self.queue.full():
             # Too slow: start again at the next key frame.
@@ -55,6 +56,13 @@ class _Viewer:
         self.queue.put_nowait(
             self.muxer.mux(frame.data, frame.keyframe, frame.timestamp_ms)
         )
+
+    def close(self) -> None:
+        """End the response: an empty chunk tells the handler to stop."""
+        self.closed = True
+        while not self.queue.empty():
+            self.queue.get_nowait()
+        self.queue.put_nowait(b"")
 
 
 class CameraStream:
@@ -79,6 +87,7 @@ class CameraStream:
         self._session: asyncio.Task | None = None
         self._stop_session: asyncio.Future | None = None
         self._idle: asyncio.TimerHandle | None = None
+        self._stopped = False
         self._start_lock = asyncio.Lock()
         self.last_keyframe: bytes | None = None
         self.last_keyframe_at = 0.0
@@ -104,7 +113,15 @@ class CameraStream:
         return f"http://127.0.0.1:{self._port}/{self._token}.ts"
 
     async def async_stop(self) -> None:
-        """End the session and the HTTP server."""
+        """End the session and the HTTP server.
+
+        Viewers are sent away first: the HTTP server would otherwise wait
+        for them, and Home Assistant's stream stays connected while the
+        entry unloads.
+        """
+        self._stopped = True
+        for viewer in self._viewers:
+            viewer.close()
         if self._idle:
             self._idle.cancel()
             self._idle = None
@@ -117,7 +134,7 @@ class CameraStream:
             self._runner = None
 
     async def _async_handle(self, request: web.Request) -> web.StreamResponse:
-        if request.match_info["token"] != self._token:
+        if request.match_info["token"] != self._token or self._stopped:
             raise web.HTTPNotFound
         response = web.StreamResponse(
             headers={"Content-Type": "video/mp2t", "Cache-Control": "no-store"}
@@ -141,12 +158,14 @@ class CameraStream:
                     if request.transport is None or request.transport.is_closing():
                         break
                     continue
+                if not chunk:
+                    break
                 await response.write(chunk)
         except (ConnectionError, asyncio.CancelledError):
             pass
         finally:
             self._viewers.discard(viewer)
-            if not self._viewers:
+            if not self._viewers and not self._stopped:
                 self._idle = asyncio.get_running_loop().call_later(
                     IDLE_STOP, self._idle_stop
                 )

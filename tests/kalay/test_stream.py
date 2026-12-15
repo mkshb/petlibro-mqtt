@@ -107,3 +107,23 @@ async def test_wrong_token() -> None:
         assert response.status == 404
     await camera.async_stop()
     assert FakeClient.runs == 0
+
+
+async def test_stop_with_a_viewer_connected() -> None:
+    """Unloading must not wait for a viewer (Home Assistant's stream) to leave."""
+    camera = CameraStream("Luma", lambda: "192.0.2.10", lambda: "A" * 20, FakeClient)
+    url = await camera.async_url()
+    received = asyncio.Event()
+
+    async def watch() -> None:
+        async with aiohttp.ClientSession() as session, session.get(url) as response:
+            async for _chunk in response.content.iter_any():
+                received.set()
+
+    viewer = asyncio.create_task(watch())
+    await asyncio.wait_for(received.wait(), 2)
+    start = asyncio.get_running_loop().time()
+    await asyncio.wait_for(camera.async_stop(), 5)
+    assert asyncio.get_running_loop().time() - start < 1
+    assert not camera.active
+    await asyncio.wait_for(viewer, 2)
