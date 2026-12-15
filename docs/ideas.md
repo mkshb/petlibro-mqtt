@@ -59,6 +59,43 @@ Open:
   viewing sessions, finding the device's IP without an option (device
   tracker by MAC, LAN search by UID).
 
+## Recording visits
+
+PETLIBRO sells an "AI video plan" that keeps a video of every visit in the
+cloud for 7 or 30 days. The integration has the live view locally, so it can
+do the same without the cloud. Decided 2026-12-15: in the integration (not
+an automation), already in the beta. Built 2026-12-15 (0.1.0b2), tested on
+a clip from the button; real visits still to come.
+
+- **Recording**: starts when a cat is inside, ends a few seconds after it
+  left. Lead-in: "cat nearby" (proximity) opens the camera session, the last
+  10 seconds are kept in memory (about 2 MB); without it the first 2 to 9
+  seconds of a visit would be missing (session start). No session that
+  stays open all the time.
+- **Per visit**: an MP4 (remuxed from the live view, no re-encoding), a
+  thumbnail from a key frame, a JSON file with start, duration, weight and
+  detections.
+- **Storage**: a folder option, default `/media/petlibro`. External storage
+  comes from Home Assistant itself (Settings → System → Storage → network
+  storage, mounted under `/media/<name>`). Keep 7 or 30 days or a chosen
+  number, optionally at most so many GB; cleaned up daily and at start.
+- **In Home Assistant**: media browser (device, day, visit), a sensor for the
+  last recording, a "Visits" card: thumbnails, time, cat, weight, filter by
+  day and cat, plays in the card. The Luma card links to the last visit.
+- **To check with the cats** (they arrive about 2026-12-29): how early "cat
+  nearby" and "cat inside" come compared with entering; whether the device
+  copes with many short camera sessions (people walking past); whether the
+  app's live view works while Home Assistant records; whether the weight in
+  `DEVICE_WEIGHT_EVENT` is the cat's (grams?) so the card can show it; which
+  field names the cat (found with the stuffed toy: `PET_POTTY_EVENT.petId`,
+  see `protocol.md`; the recorder takes it, also after the clip ended); how
+  the device records its own cloud videos (MQTT capture with the video plan
+  on).
+- **Test with a stuffed toy** (2026-12-15): "cat nearby" came 2 s before
+  "cat inside"; the video started 1.3 s before and shows the toy being put
+  in, ends 10 s after the drum was empty (28.6 s in all).
+- Later: the Luma card links to the last visit; audio.
+
 ## Pets
 
 - Pet devices exist in the Pets entry (see "Pets" in `architecture.md`). Fill last visit,
@@ -75,6 +112,11 @@ Open:
      the last `PET_PROFILE_SERVICE`?)
   3. If so: the integration could keep reference embeddings itself (from
      `AI_DETECTION_EVENTS`, chosen in Home Assistant) and send
-     `PET_PROFILE_SERVICE` locally.
+     `PET_PROFILE_SERVICE` locally. Feasible: the cloud only echoes the
+     device's own embedding (2026-12-15, see `protocol.md`). Idea: keep the
+     embedding with each recorded visit; "this is Einstein" in the visits
+     card sends it. Open: does the device keep profiles across a power
+     cycle; cloud and integration both sending profiles while the relay is
+     on; pet IDs for pets the cloud does not know.
 - Does the cloud send `PET_PROFILE_SERVICE` after a power cycle? (Not on a
   reconnect, checked 2026-12-14.)

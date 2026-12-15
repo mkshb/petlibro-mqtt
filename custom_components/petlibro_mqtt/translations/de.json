@@ -122,6 +122,9 @@
       },
       "pet_summary_visits_today": {
         "name": "Besuche heute"
+      },
+      "last_recording": {
+        "name": "Letzte Aufnahme"
       }
     },
     "binary_sensor": {
@@ -130,6 +133,9 @@
       },
       "cat_nearby": {
         "name": "Katze in der Nähe"
+      },
+      "cat_detected": {
+        "name": "Katze von der Kamera erkannt"
       },
       "door": {
         "name": "Klappe"
@@ -165,6 +171,9 @@
       },
       "cleaning_interrupted": {
         "name": "Reinigung unterbrochen"
+      },
+      "recording": {
+        "name": "Aufnahme"
       }
     },
     "button": {
@@ -179,6 +188,9 @@
       },
       "cancel": {
         "name": "Aktuellen Vorgang abbrechen"
+      },
+      "record_clip": {
+        "name": "Video aufnehmen"
       }
     },
     "switch": {
@@ -350,12 +362,15 @@
     },
     "nothing_to_cancel": {
       "message": "Nichts abzubrechen: Das Gerät ist untätig."
+    },
+    "camera_unknown": {
+      "message": "Die Kamera ist noch nicht erreichbar: Trage die Geräteadresse in den Optionen ein; das Gerät meldet seine Kamera beim Start."
     }
   },
   "options": {
     "step": {
       "init": {
-        "title": "Cloud-Brücke",
+        "title": "Einstellungen",
         "description": "Die Brücke hält PETLIBRO-Cloud und App auf dem Laufenden, während das Gerät nur mit dem lokalen Broker spricht. Sie meldet sich als das Gerät bei der Cloud an. Schalte deshalb vorher jede andere Brücke für dieses Gerät ab und lass Port 8883 für das Gerät gesperrt. Benötigt die MQTT-Zugangsdaten des Geräts (nicht dein App-Konto). Der MQTT-Benutzer von Home Assistant muss auf dl/MODEL/SERIAL/device/+/sub und dl/MODEL/device/broadcast/sub schreiben dürfen.",
         "data": {
           "cloud_relay": "Brücke zur PETLIBRO-Cloud",
@@ -370,6 +385,22 @@
           "camera_host": "IP-Adresse des Geräts in deinem Netz, für das Kamerabild. Die Kamera selbst erkennt die Integration, sobald das Gerät nach der Installation dieser Version einmal neu gestartet ist."
         },
         "sections": {
+          "recording": {
+            "name": "Besuche aufnehmen",
+            "description": "Nimmt von jedem Besuch ein Video auf, direkt von der Kamera in deinem Netz (ohne Cloud). Die Videos liegen im Ordner unten und erscheinen im Medienbrowser und in der Besuche-Card.",
+            "data": {
+              "record_visits": "Besuche aufnehmen",
+              "folder": "Ordner",
+              "keep_days": "Aufbewahren",
+              "max_gb": "Höchstens"
+            },
+            "data_description": {
+              "record_visits": "Ein Video beginnt, wenn eine Katze drin ist, und endet kurz nachdem sie gegangen ist. Kommt etwas in die Nähe des Geräts, startet die Kamera früher, damit die Sekunden davor mit drauf sind.",
+              "folder": "Leer: {default_folder}. Muss ein Medienordner oder ein erlaubter Ordner von Home Assistant sein; für ein NAS unter Einstellungen → System → Speicher einen Netzwerkspeicher hinzufügen.",
+              "keep_days": "Ältere Videos werden jede Nacht gelöscht.",
+              "max_gb": "Über dieser Größe werden die ältesten Videos gelöscht. 0: keine Grenze."
+            }
+          },
           "advanced": {
             "name": "Erweitert",
             "description": "Leer lassen für die Standardwerte.",
@@ -386,7 +417,8 @@
       }
     },
     "error": {
-      "credentials_required": "Die Brücke braucht Benutzername und Passwort des Geräts."
+      "credentials_required": "Die Brücke braucht Benutzername und Passwort des Geräts.",
+      "folder_not_allowed": "Der Ordner muss ein absoluter Pfad sein, in den Home Assistant schreiben darf (ein Medienordner oder einer aus allowlist_external_dirs)."
     }
   },
   "issues": {

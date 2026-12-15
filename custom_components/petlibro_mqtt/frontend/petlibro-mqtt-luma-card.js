@@ -17,6 +17,7 @@ const ROLES = {
   lastClean: ["sensor", "last_clean"],
   filter: ["sensor", "filter_replacement"],
   catInside: ["binary_sensor", "cat_inside"],
+  recording: ["binary_sensor", "recording"],
   binFull: ["binary_sensor", "waste_bin_full"],
   binMissing: ["binary_sensor", "waste_bin_missing"],
   lowLitter: ["binary_sensor", "low_litter"],
@@ -539,6 +540,7 @@ class PetlibroMqttLumaCard extends HTMLElement {
     ].map(([r, cls, icon]) => `<button class="${cls}" data-info="${r}"><ha-icon icon="${icon}"></ha-icon>${esc(this._name(r))}</button>`).join("");
     pic.querySelector(".overlay").innerHTML = `
       <button class="chip state" data-info="activity"><span class="dot ${dot}"></span>${esc(state)}</button>
+      ${this._on("recording") ? `<button class="chip rec" data-info="recording"><span class="recdot"></span>REC</button>` : ""}
       ${this._on("catInside") ? `<span class="chip cat"><ha-icon icon="mdi:cat"></ha-icon>${esc(t.catInside)}</span>` : ""}
       ${canLive ? `<button class="chip live ${this._live ? "on" : ""}" data-live="1" aria-pressed="${!!this._live}">
         <ha-icon icon="${this._live ? "mdi:stop" : "mdi:play"}"></ha-icon>${esc(this._live ? t.stop : t.live)}</button>` : ""}
@@ -611,7 +613,10 @@ const STYLE = `
   .chip.cat { left: 12px; top: 44px; }
   .chip.live { right: 12px; top: 12px; font-weight: 500; }
   .chip.live.on { background: var(--error-color, #db4437); }
-  .chip.loading { right: 12px; top: 48px; padding: 4px; }
+  .chip.loading { right: 12px; top: 84px; padding: 4px; }
+  .chip.rec { right: 12px; top: 48px; font-weight: 500; letter-spacing: 0.05em; }
+  .recdot { width: 8px; height: 8px; border-radius: 50%; background: var(--error-color, #db4437); animation: recblink 1.2s infinite; }
+  @keyframes recblink { 50% { opacity: 0.25; } }
   .notes { position: absolute; left: 10px; right: 10px; bottom: 10px; display: flex; flex-direction: column; gap: 6px; }
   .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
   .dot.ok { background: var(--success-color, #43a047); }

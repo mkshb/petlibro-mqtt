@@ -16,6 +16,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from .coordinator import PetlibroConfigEntry, PetlibroCoordinator
 from .descriptions import PetlibroBinarySensorDescription
 from .entity import PetlibroEntity
+from .recording_entities import recording_binary_sensors
 
 PARALLEL_UPDATES = 0
 
@@ -40,6 +41,7 @@ async def async_setup_entry(
         PetlibroBinarySensor(coordinator, description)
         for description in coordinator.model.binary_sensors
     )
+    entities.extend(recording_binary_sensors(coordinator))
     async_add_entities(entities)
 
 

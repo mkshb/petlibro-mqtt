@@ -69,7 +69,23 @@ async def async_get_config_entry_diagnostics(
         "cloud_relay": coordinator.relay.as_diagnostics()
         if coordinator.relay
         else None,
+        "recording": _recording(coordinator),
         "state": async_redact_data(coordinator.data.as_dict(), TO_REDACT),
+    }
+
+
+def _recording(coordinator: Any) -> dict[str, Any] | None:
+    """The recorder's settings and state (no folder, no file names)."""
+    recorder = coordinator.recorder
+    if recorder is None:
+        return None
+    return {
+        "enabled": recorder.enabled,
+        "keep_days": recorder.keep_days,
+        "max_bytes": recorder.max_bytes,
+        "armed": recorder.armed,
+        "recording": recorder.recording is not None,
+        "has_clips": recorder.last_clip is not None,
     }
 
 

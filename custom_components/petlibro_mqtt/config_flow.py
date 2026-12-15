@@ -19,6 +19,10 @@ from homeassistant.config_entries import (
 from homeassistant.core import callback
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers.selector import (
+    BooleanSelector,
+    NumberSelector,
+    NumberSelectorConfig,
+    NumberSelectorMode,
     SelectOptionDict,
     SelectSelector,
     SelectSelectorConfig,
@@ -39,7 +43,13 @@ from .const import (
     CONF_DEVICE_USERNAME,
     CONF_ENTRY_TYPE,
     CONF_MODEL,
+    CONF_RECORD_VISITS,
+    CONF_RECORDING,
+    CONF_RECORDING_FOLDER,
+    CONF_RECORDING_KEEP_DAYS,
+    CONF_RECORDING_MAX_GB,
     CONF_SERIAL,
+    DEFAULT_KEEP_DAYS,
     DOMAIN,
     ENTRY_TYPE_PETS,
     NETWORK_GUIDE_URL,
@@ -47,6 +57,7 @@ from .const import (
 from .login_capture import CAPTURE_PORT, CapturedLogin, capture_login
 from .models import MODELS
 from .protocol import Direction, Topic
+from .recordings import default_root
 
 SERIAL_RE = re.compile(r"^[A-Za-z0-9]{8,40}$")
 CONF_CAPTURE_PORT = "port"
@@ -322,7 +333,7 @@ class PetlibroMqttConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class PetlibroOptionsFlow(OptionsFlowWithReload):
-    """Cloud relay on or off, device credentials for the cloud."""
+    """Cloud relay, device credentials, camera address, recording."""
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
@@ -331,21 +342,63 @@ class PetlibroOptionsFlow(OptionsFlowWithReload):
         errors: dict[str, str] = {}
         if user_input is not None:
             user_input = _strip(user_input)
+            folder = user_input.get(CONF_RECORDING, {}).get(CONF_RECORDING_FOLDER)
             if user_input.get(CONF_CLOUD_RELAY) and not (
                 user_input.get(CONF_DEVICE_USERNAME)
                 and user_input.get(CONF_DEVICE_PASSWORD)
             ):
                 errors["base"] = "credentials_required"
+            elif folder and not (
+                folder.startswith("/") and self.hass.config.is_allowed_path(folder)
+            ):
+                errors["base"] = "folder_not_allowed"
             else:
                 return self.async_create_entry(data=user_input)
+        fields: dict[Any, Any] = {
+            vol.Required(CONF_CLOUD_RELAY, default=False): bool,
+            vol.Optional(CONF_DEVICE_USERNAME): str,
+            vol.Optional(CONF_DEVICE_PASSWORD): TextSelector(
+                TextSelectorConfig(type=TextSelectorType.PASSWORD)
+            ),
+        }
+        if MODELS[self.config_entry.data[CONF_MODEL]].has_camera:
+            fields[vol.Optional(CONF_CAMERA_HOST)] = str
+            fields[vol.Required(CONF_RECORDING)] = section(
+                vol.Schema(
+                    {
+                        vol.Required(CONF_RECORD_VISITS, default=False): (
+                            BooleanSelector()
+                        ),
+                        vol.Optional(CONF_RECORDING_FOLDER): str,
+                        vol.Required(
+                            CONF_RECORDING_KEEP_DAYS, default=DEFAULT_KEEP_DAYS
+                        ): NumberSelector(
+                            NumberSelectorConfig(
+                                min=1,
+                                max=365,
+                                step=1,
+                                mode=NumberSelectorMode.BOX,
+                                unit_of_measurement="d",
+                            )
+                        ),
+                        vol.Required(CONF_RECORDING_MAX_GB, default=0): (
+                            NumberSelector(
+                                NumberSelectorConfig(
+                                    min=0,
+                                    max=10000,
+                                    step=0.5,
+                                    mode=NumberSelectorMode.BOX,
+                                    unit_of_measurement="GB",
+                                )
+                            )
+                        ),
+                    }
+                ),
+                {"collapsed": False},
+            )
         schema = vol.Schema(
             {
-                vol.Required(CONF_CLOUD_RELAY, default=False): bool,
-                vol.Optional(CONF_DEVICE_USERNAME): str,
-                vol.Optional(CONF_DEVICE_PASSWORD): TextSelector(
-                    TextSelectorConfig(type=TextSelectorType.PASSWORD)
-                ),
-                vol.Optional(CONF_CAMERA_HOST): str,
+                **fields,
                 vol.Required(CONF_ADVANCED): section(
                     vol.Schema(
                         {
@@ -362,7 +415,10 @@ class PetlibroOptionsFlow(OptionsFlowWithReload):
             data_schema=self.add_suggested_values_to_schema(
                 schema, user_input or self.config_entry.options
             ),
-            description_placeholders={"default_host": CLOUD_HOST},
+            description_placeholders={
+                "default_host": CLOUD_HOST,
+                "default_folder": str(default_root(self.hass)),
+            },
             errors=errors,
         )
 

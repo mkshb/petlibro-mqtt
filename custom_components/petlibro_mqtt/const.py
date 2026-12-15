@@ -55,3 +55,13 @@ SILENT_AFTER: Final = timedelta(minutes=15)
 # per pet. Device entries have CONF_MODEL/CONF_SERIAL instead.
 CONF_ENTRY_TYPE: Final = "entry_type"
 ENTRY_TYPE_PETS: Final = "pets"
+
+# Options: recording visits (section "recording").
+CONF_RECORDING: Final = "recording"
+CONF_RECORD_VISITS: Final = "record_visits"
+CONF_RECORDING_FOLDER: Final = "folder"
+CONF_RECORDING_KEEP_DAYS: Final = "keep_days"
+CONF_RECORDING_MAX_GB: Final = "max_gb"
+DEFAULT_KEEP_DAYS: Final = 30
+# Below the first media folder of Home Assistant when no folder is set.
+DEFAULT_RECORDING_SUBFOLDER: Final = "petlibro"

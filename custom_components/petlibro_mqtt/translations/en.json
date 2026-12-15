@@ -122,6 +122,9 @@
       },
       "pet_summary_visits_today": {
         "name": "Visits today"
+      },
+      "last_recording": {
+        "name": "Last recording"
       }
     },
     "binary_sensor": {
@@ -130,6 +133,9 @@
       },
       "cat_nearby": {
         "name": "Cat nearby"
+      },
+      "cat_detected": {
+        "name": "Cat seen by the camera"
       },
       "door": {
         "name": "Door"
@@ -165,6 +171,9 @@
       },
       "cleaning_interrupted": {
         "name": "Cleaning interrupted"
+      },
+      "recording": {
+        "name": "Recording"
       }
     },
     "button": {
@@ -179,6 +188,9 @@
       },
       "cancel": {
         "name": "Cancel current operation"
+      },
+      "record_clip": {
+        "name": "Record video"
       }
     },
     "switch": {
@@ -350,12 +362,15 @@
     },
     "nothing_to_cancel": {
       "message": "Nothing to cancel: the device is idle."
+    },
+    "camera_unknown": {
+      "message": "The camera is not reachable yet: set the device address in the options; the device reports its camera when it starts."
     }
   },
   "options": {
     "step": {
       "init": {
-        "title": "Cloud relay",
+        "title": "Settings",
         "description": "The relay keeps the PETLIBRO cloud and app connected while the device talks only to the local broker. It logs in to the cloud as the device, so turn off any other bridge for this device first and keep port 8883 blocked for the device. Needs the device's own MQTT login (not your app account). Home Assistant's MQTT user must be allowed to write to dl/MODEL/SERIAL/device/+/sub and dl/MODEL/device/broadcast/sub.",
         "data": {
           "cloud_relay": "Relay to the PETLIBRO cloud",
@@ -370,6 +385,22 @@
           "camera_host": "IP address of the device in your network, for its camera picture. The camera itself is found once the device has restarted after this version was installed."
         },
         "sections": {
+          "recording": {
+            "name": "Recording visits",
+            "description": "Records a video of every visit, from the camera on your network (no cloud). Videos are kept in the folder below and show up in the media browser and the visits card.",
+            "data": {
+              "record_visits": "Record visits",
+              "folder": "Folder",
+              "keep_days": "Keep for",
+              "max_gb": "At most"
+            },
+            "data_description": {
+              "record_visits": "A video starts when a cat is inside and ends shortly after it left. When something comes near the device, the camera starts early, so the video includes the seconds before.",
+              "folder": "Empty: {default_folder}. Must be a media folder or an allowed folder of Home Assistant; for a NAS, add network storage under Settings → System → Storage.",
+              "keep_days": "Older videos are deleted every night.",
+              "max_gb": "The oldest videos are deleted above this size. 0: no limit."
+            }
+          },
           "advanced": {
             "name": "Advanced",
             "description": "Leave empty for the defaults.",
@@ -386,7 +417,8 @@
       }
     },
     "error": {
-      "credentials_required": "The relay needs the device user name and password."
+      "credentials_required": "The relay needs the device user name and password.",
+      "folder_not_allowed": "The folder must be an absolute path that Home Assistant may write to (a media folder or one in allowlist_external_dirs)."
     }
   },
   "issues": {

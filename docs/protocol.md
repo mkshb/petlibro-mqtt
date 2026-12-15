@@ -169,8 +169,9 @@ into the state, not replace it.
   `type`, for example `urination`, plus `detScore`, `reidScore`, `coordinate`,
   `fullId` image name), and `lowLitterStatus` / `lowLitterProbability`. The cloud
   answers on `service/sub`, with `code 1001 "pets is empty"` when no pet
-  profile matches. Whether the device or the cloud decides which cat it was
-  is still open (no capture of a real visit yet).
+  profile matches. The device decides which cat it was and says so in
+  `PET_POTTY_EVENT` (confirmed with a stuffed toy, see below; real cats
+  still to come).
 
   Evidence that detection and recognition run on the device (2026-12-14,
   detections without cats, no reference photos yet):
@@ -193,6 +194,40 @@ into the state, not replace it.
   detection on the device is not changed by it.
 - `DEVICE_WEIGHT_EVENT` also comes every ~18 s while idle, with a flat series
   around the tare value (seen 2026-12-14).
+- Test with a 552 g stuffed toy registered as a pet in the app, no reference
+  photos yet (2026-12-15):
+  - `petCloseState` came first, `aiPetState` (the AI sees a cat in the drum)
+    3 s later and stayed on until the toy was taken out. `weightPottyPetState`
+    stayed off: 552 g is below the scale's threshold (a heavier push by hand
+    turned it on in an earlier test).
+  - `AI_DETECTION_EVENTS` every 8 s while it was inside, `type: "cat"`,
+    `detScore` 84 to 94, `obsWeight` 552.3 (grams: scale 588 minus
+    `tareValue` 36.2), `reidScore` and `fusedScore` 0, no pet ID. The cloud
+    answered `code 0` (earlier, without the pet, `1001 "pets is empty"`).
+  - `devicePausedReasonList` names why auto clean waits: 9 while something
+    is near, 12 while a cat is inside.
+  - `tareValue` is a float; the weights in `content` are whole grams
+    including the tare.
+  - No `PET_PROFILE_SERVICE` came in the 90 s after the visit.
+- The same toy after choosing one reference photo in the app (2026-12-15):
+  - The cloud sent `PET_PROFILE_SERVICE` with the new pet and one embedding
+    (the others still without); the device answered with an empty list.
+  - In the next visit the device matched locally: `reidScore` 59 to 74,
+    `visualScore` 0.59 to 0.75 (`weightScore` and `fusedScore` still 0, no
+    pet weight known yet), no pet ID in `AI_DETECTION_EVENTS`.
+  - **`PET_POTTY_EVENT`** (event/post), new: the device's verdict on a visit,
+    sent when the cat left: `startTime` (ms), `duration` (s), `petId` (the
+    pet the device recognised), `petImgId` (image name), `videoState`
+    (6 here, no video plan). Followed by `TRACK_POINT_EVENT
+    {"pet_potty": <image>}`.
+  - So recognition runs on the device with the embeddings the cloud sent;
+    which cat it was comes over MQTT.
+  - The cloud only stores the reference: the embedding it sent is identical,
+    value for value, to the one the device reported itself in
+    `AI_DETECTION_EVENTS` for the image chosen in the app.
+  - `reidScore` is the cosine similarity between the embedding of the
+    current detection and the reference, times 100 (0.748 → 74, 0.691 → 69,
+    0.622 → 62); `visualScore` is the same value unscaled.
 
 ### Pet profiles
 

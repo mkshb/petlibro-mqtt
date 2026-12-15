@@ -20,6 +20,7 @@ from .coordinator import PetlibroConfigEntry, PetlibroCoordinator
 from .descriptions import PetlibroSensorDescription
 from .entity import PetlibroEntity
 from .pet_entities import async_setup_pet_sensors, is_pets_entry
+from .recording_entities import recording_sensors
 
 PARALLEL_UPDATES = 0
 
@@ -50,6 +51,7 @@ async def async_setup_entry(
         for description in coordinator.model.sensors
     ]
     entities.append(PetlibroCloudRelaySensor(coordinator, CLOUD_RELAY))
+    entities.extend(recording_sensors(coordinator))
     async_add_entities(entities)
 
 

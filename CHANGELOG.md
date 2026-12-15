@@ -6,6 +6,15 @@
   download, no dashboard resource): camera picture with a live view on tap,
   state, problems, litter, waste bin and filter, the actions, and all
   settings in tabs.
+- Recording visits (optional): a video of every visit from the local
+  camera, with up to ten seconds before the cat stepped in, kept in a folder
+  of your choice (also a NAS) for a number of days or up to a size. In the
+  media browser and in a new visits card (thumbnails by day, filters, player).
+  Entities: recording, last recording, and a button to record a clip.
+- The Luma card shows *REC* while recording, and its notices sit on the
+  picture so the card keeps its height.
+- Unloading a device no longer waits about 35 seconds while the live view
+  is open.
 - Odor control: the switch for keeping the odor control running after
   cleaning is named so (it was "after use"), and its duration (1 to 5
   minutes) is a new setting.

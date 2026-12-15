@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import OrderedDict
+from collections.abc import Callable
 from datetime import datetime
 import logging
 from typing import TYPE_CHECKING, Any
@@ -20,6 +21,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     COMMAND_TIMEOUT,
+    CONF_CAMERA_HOST,
     CONF_CLOUD_RELAY,
     CONF_MODEL,
     CONF_SERIAL,
@@ -58,6 +60,8 @@ from .protocol import (
 )
 
 if TYPE_CHECKING:
+    from .kalay.stream import CameraStream
+    from .recorder import Recorder
     from .relay import CloudRelay
 
 # Settings sent by others (the app through the cloud), waiting for the
@@ -98,6 +102,10 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
         self._last_state_request: datetime | None = None
         self._external_sets: OrderedDict[str, dict[str, Any]] = OrderedDict()
         self.relay: CloudRelay | None = None
+        # Shared by the camera entity and the recorder (models with a camera).
+        self.camera_stream: CameraStream | None = None
+        self.recorder: Recorder | None = None
+        self._message_listeners: list[Callable[[Message], None]] = []
         self.device_name = self._initial_device_name(hass, entry)
         # When each channel last carried a message from the device.
         self.last_message: dict[str, datetime] = {}
@@ -145,6 +153,25 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
         if device is None:
             return self.device_name
         return device.name_by_user or device.name or self.device_name
+
+    @property
+    def camera_host(self) -> str | None:
+        """The device's IP address for its camera (option)."""
+        return self.config_entry.options.get(CONF_CAMERA_HOST) or None
+
+    @callback
+    def async_add_message_listener(
+        self, listener: Callable[[Message], None]
+    ) -> CALLBACK_TYPE:
+        """Call `listener` with every message the device sends."""
+        self._message_listeners.append(listener)
+
+        @callback
+        def remove() -> None:
+            if listener in self._message_listeners:
+                self._message_listeners.remove(listener)
+
+        return remove
 
     @property
     def online(self) -> bool:
@@ -363,6 +390,8 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
         self._async_schedule_pause_check()
         if changed or not was_online:
             self.async_set_updated_data(self.data)
+        for listener in list(self._message_listeners):
+            listener(message)
 
     @callback
     def _async_schedule_pause_check(self) -> None:

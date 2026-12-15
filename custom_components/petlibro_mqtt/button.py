@@ -9,6 +9,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from .coordinator import PetlibroConfigEntry, PetlibroCoordinator
 from .descriptions import PetlibroButtonDescription
 from .entity import PetlibroEntity
+from .recording_entities import recording_buttons
 
 # Commands to one device are answered one at a time.
 PARALLEL_UPDATES = 1
@@ -22,8 +23,13 @@ async def async_setup_entry(
     """Add the model's buttons."""
     coordinator = entry.runtime_data
     async_add_entities(
-        PetlibroButton(coordinator, description)
-        for description in coordinator.model.buttons
+        [
+            *(
+                PetlibroButton(coordinator, description)
+                for description in coordinator.model.buttons
+            ),
+            *recording_buttons(coordinator),
+        ]
     )
 
 

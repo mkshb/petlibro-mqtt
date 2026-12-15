@@ -192,6 +192,12 @@ BINARY_SENSORS: tuple[PetlibroBinarySensorDescription, ...] = (
         value_fn=_bool("petCloseState"),
     ),
     PetlibroBinarySensorDescription(
+        key="cat_detected",
+        translation_key="cat_detected",
+        device_class=BinarySensorDeviceClass.OCCUPANCY,
+        value_fn=_bool("aiPetState"),
+    ),
+    PetlibroBinarySensorDescription(
         key="door",
         translation_key="door",
         device_class=BinarySensorDeviceClass.DOOR,

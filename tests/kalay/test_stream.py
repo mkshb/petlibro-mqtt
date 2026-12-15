@@ -127,3 +127,24 @@ async def test_stop_with_a_viewer_connected() -> None:
     assert asyncio.get_running_loop().time() - start < 1
     assert not camera.active
     await asyncio.wait_for(viewer, 2)
+
+
+async def test_listener_runs_the_session() -> None:
+    """The recorder listens without an HTTP viewer."""
+    camera = CameraStream("Luma", lambda: "192.0.2.10", lambda: "A" * 20, FakeClient)
+    frames: list[VideoFrame] = []
+    remove = camera.add_listener(frames.append)
+    for _ in range(50):
+        if len(frames) > 5:
+            break
+        await asyncio.sleep(0.01)
+    assert FakeClient.runs == 1 and camera.active
+    assert any(frame.keyframe for frame in frames)
+    remove()
+    for _ in range(50):
+        if FakeClient.stopped:
+            break
+        await asyncio.sleep(0.02)
+    assert FakeClient.stopped == 1
+    assert not camera.active
+    await camera.async_stop()

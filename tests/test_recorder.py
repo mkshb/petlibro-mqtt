@@ -1,0 +1,563 @@
+"""Recording visits: lead-in, clip files, retention, frontend API."""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import date
+from fractions import Fraction
+import json
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_mqtt_message,
+)
+from pytest_homeassistant_custom_component.typing import MqttMockHAClient
+
+from homeassistant.components.media_source import (
+    async_browse_media,
+    async_resolve_media,
+)
+from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNKNOWN
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.setup import async_setup_component
+
+from custom_components.petlibro_mqtt import recorder as recorder_module
+from custom_components.petlibro_mqtt.const import (
+    CONF_CAMERA_HOST,
+    CONF_MODEL,
+    CONF_RECORD_VISITS,
+    CONF_RECORDING,
+    CONF_RECORDING_FOLDER,
+    CONF_SERIAL,
+    DOMAIN,
+)
+from custom_components.petlibro_mqtt.kalay.assembler import VideoFrame
+from custom_components.petlibro_mqtt.kalay.mpegts import MpegTsMuxer
+from custom_components.petlibro_mqtt.recordings import ClipStore
+from tests.replay import MODEL, SERIAL, device_messages
+
+av = pytest.importorskip("av")
+
+EVENT_POST = f"dl/{MODEL}/{SERIAL}/device/event/post"
+RECORDING = "binary_sensor.luma_recording"
+LAST = "sensor.luma_last_recording"
+BUTTON = "button.luma_record_video"
+FPS = 25
+
+
+def _encode(seconds: float) -> list[tuple[bytes, bool]]:
+    import numpy as np  # noqa: PLC0415
+
+    codec = av.CodecContext.create("libx264", "w")
+    codec.width, codec.height, codec.pix_fmt = 64, 48, "yuv420p"
+    codec.time_base = Fraction(1, FPS)
+    codec.framerate = FPS
+    codec.options = {
+        "preset": "ultrafast",
+        "tune": "zerolatency",
+        "x264-params": "keyint=25:min-keyint=25:scenecut=0:bframes=0:repeat-headers=1",
+    }
+    packets: list[tuple[bytes, bool]] = []
+    for index in range(int(seconds * FPS)):
+        picture = np.full((48, 64, 3), index * 3 % 255, np.uint8)
+        frame = av.VideoFrame.from_ndarray(picture, format="rgb24").reformat(
+            format="yuv420p"
+        )
+        frame.pts = index
+        packets += [(bytes(p), p.is_keyframe) for p in codec.encode(frame)]
+    packets += [(bytes(p), p.is_keyframe) for p in codec.encode(None)]
+    return packets
+
+
+PACKETS = _encode(20)
+
+
+class FakeStream:
+    """Stands in for CameraStream; the test feeds frames to its listeners."""
+
+    instances: list[FakeStream] = []
+
+    def __init__(self, name, host, uid) -> None:
+        self.host, self.uid = host, uid
+        self.listeners: list = []
+        self.active = False
+        self.last_keyframe = None
+        self.last_keyframe_at = 0.0
+        self.clock_ms = 100_000
+        self.index = 0
+        FakeStream.instances.append(self)
+
+    def add_listener(self, on_frame):
+        self.listeners.append(on_frame)
+
+        def remove():
+            self.listeners.remove(on_frame)
+
+        return remove
+
+    async def async_url(self) -> str:
+        return "http://127.0.0.1:1/token.ts"
+
+    async def async_stop(self) -> None:
+        self.listeners.clear()
+
+    def play(self, seconds: float) -> None:
+        """Send `seconds` of video to the listeners."""
+        for _ in range(int(seconds * FPS)):
+            data, key = PACKETS[self.index % len(PACKETS)]
+            self.index += 1
+            self.clock_ms += 1000 // FPS
+            for listener in list(self.listeners):
+                listener(VideoFrame(data, key, self.clock_ms))
+
+
+class Clock:
+    """Monotonic clock the test moves."""
+
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+@pytest.fixture
+def clock():
+    value = Clock()
+    with patch.object(recorder_module, "_monotonic", value):
+        yield value
+
+
+@pytest.fixture(autouse=True)
+def fake_stream():
+    FakeStream.instances = []
+    with patch("custom_components.petlibro_mqtt.CameraStream", FakeStream):
+        yield
+
+
+async def _setup(
+    hass: HomeAssistant, folder: Path, record: bool = True, host: bool = True
+) -> MockConfigEntry:
+    options: dict = {
+        CONF_RECORDING: {CONF_RECORD_VISITS: record, CONF_RECORDING_FOLDER: str(folder)}
+    }
+    if host:
+        options[CONF_CAMERA_HOST] = "192.0.2.10"
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Luma BEEF",
+        unique_id=SERIAL,
+        data={CONF_MODEL: MODEL, CONF_SERIAL: SERIAL},
+        options=options,
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    # The capture without presence: the tests set it themselves.
+    for _, topic, payload in device_messages():
+        if "PetState" not in payload and "petCloseState" not in payload:
+            async_fire_mqtt_message(hass, topic, payload)
+    await hass.async_block_till_done()
+    return entry
+
+
+_MSG_IDS = iter(range(10**6))
+
+
+def _push(hass: HomeAssistant, **fields) -> None:
+    payload = {"cmd": "ATTR_PUSH_EVENT", "msgId": f"t{next(_MSG_IDS)}", **fields}
+    async_fire_mqtt_message(hass, EVENT_POST, json.dumps(payload))
+
+
+async def _tick(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    """Run the recorder's timer once and wait for clips it finished."""
+    recorder = entry.runtime_data.recorder
+    recorder._tick(None)
+    await hass.async_block_till_done()
+    if recorder._finishing:
+        await asyncio.gather(*list(recorder._finishing))
+
+
+async def test_visit_with_lead_in(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, tmp_path: Path, clock: Clock
+) -> None:
+    entry = await _setup(hass, tmp_path)
+    stream = FakeStream.instances[0]
+    recorder = entry.runtime_data.recorder
+    assert hass.states.get(RECORDING).state == STATE_OFF
+    assert hass.states.get(LAST).state == STATE_UNKNOWN
+
+    # Something comes near: the camera starts, nothing is recorded yet.
+    _push(hass, petCloseState=True, weightPottyPetState=False)
+    await hass.async_block_till_done()
+    assert recorder.armed and len(stream.listeners) == 1
+    stream.play(4)
+    assert hass.states.get(RECORDING).state == STATE_OFF
+
+    # The cat steps in: the clip starts with the lead-in.
+    _push(hass, weightPottyPetState=True)
+    await hass.async_block_till_done()
+    assert hass.states.get(RECORDING).state == STATE_ON
+    stream.play(3)
+    async_fire_mqtt_message(
+        hass,
+        EVENT_POST,
+        json.dumps(
+            {
+                "cmd": "AI_DETECTION_EVENTS",
+                "msgId": "d1",
+                "results": [{"type": "urination", "petId": 7}],
+            }
+        ),
+    )
+    async_fire_mqtt_message(
+        hass,
+        EVENT_POST,
+        json.dumps(
+            {
+                "cmd": "DEVICE_WEIGHT_EVENT",
+                "msgId": "w1",
+                "tareValue": 50,
+                "content": [{"weight": 52}, {"weight": 4100}, {"weight": 4090}],
+            }
+        ),
+    )
+    await hass.async_block_till_done()
+
+    # The cat leaves; the clip ends TAIL seconds later.
+    _push(hass, weightPottyPetState=False, petCloseState=False)
+    await hass.async_block_till_done()
+    stream.play(2)
+    clock.now += recorder_module.TAIL - 1
+    await _tick(hass, entry)
+    assert hass.states.get(RECORDING).state == STATE_ON
+    clock.now += 2
+    await _tick(hass, entry)
+    await hass.async_block_till_done()
+    assert hass.states.get(RECORDING).state == STATE_OFF
+    # Still armed until nobody was near for ARM_TIMEOUT.
+    assert recorder.armed
+    clock.now += recorder_module.ARM_TIMEOUT
+    await _tick(hass, entry)
+    assert not recorder.armed and stream.listeners == []
+
+    clips = await hass.async_add_executor_job(recorder.store.clips)
+    assert len(clips) == 1
+    clip = clips[0]
+    meta = clip.meta
+    assert meta["trigger"] == "visit"
+    assert 2.5 <= meta["lead_in"] <= 4
+    assert 7 <= meta["duration"] <= 9.5
+    assert meta["detections"] == ["urination"]
+    assert meta["pets"] == [{"id": 7, "name": "7"}]
+    # Scale peak minus tare, in grams.
+    assert meta["weight"] == 4050
+    folder = tmp_path / "luma-beef" / clip.day
+    assert sorted(p.suffix for p in folder.iterdir()) == [".jpg", ".json", ".mp4"]
+    assert (folder / f"{clip.stem}.jpg").read_bytes()[:2] == b"\xff\xd8"
+    with av.open(str(folder / f"{clip.stem}.mp4")) as video:
+        assert video.streams.video[0].codec_context.name == "h264"
+        assert video.format.name.startswith("mov,mp4")
+    state = hass.states.get(LAST)
+    assert state.state != STATE_UNKNOWN
+    assert state.attributes["detections"] == ["urination"]
+
+
+async def test_camera_ai_starts_a_visit(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, tmp_path: Path, clock: Clock
+) -> None:
+    """A light cat below the scale's threshold: the AI's presence counts."""
+    entry = await _setup(hass, tmp_path)
+    stream = FakeStream.instances[0]
+    _push(hass, petCloseState=True)
+    await hass.async_block_till_done()
+    stream.play(2)
+    _push(hass, aiPetState=True, petCloseState=False)
+    await hass.async_block_till_done()
+    assert hass.states.get(RECORDING).state == STATE_ON
+    assert (
+        hass.states.get("binary_sensor.luma_cat_seen_by_the_camera").state == STATE_ON
+    )
+    stream.play(4)
+    async_fire_mqtt_message(
+        hass,
+        EVENT_POST,
+        json.dumps(
+            {
+                "cmd": "AI_DETECTION_EVENTS",
+                "msgId": "d2",
+                "results": [{"type": "cat", "obsWeight": 552.31, "petId": 0}],
+            }
+        ),
+    )
+    _push(hass, aiPetState=False)
+    await hass.async_block_till_done()
+    clock.now += recorder_module.TAIL + 1
+    await _tick(hass, entry)
+    recorder = entry.runtime_data.recorder
+    clips = await hass.async_add_executor_job(recorder.store.clips)
+    assert clips[0].meta["detections"] == ["cat"]
+    assert clips[0].meta["weight"] == 552
+    assert clips[0].meta["pets"] == []
+
+    # The device names the cat after the clip ended (PET_POTTY_EVENT).
+    start_ms = int(clips[0].start.timestamp() * 1000) + 1500
+    for msg_id, pet_id, when in (
+        ("p0", 2520682, start_ms - 600_000),
+        ("p1", 2520682, start_ms),
+    ):
+        async_fire_mqtt_message(
+            hass,
+            EVENT_POST,
+            json.dumps(
+                {
+                    "cmd": "PET_POTTY_EVENT",
+                    "msgId": msg_id,
+                    "startTime": when,
+                    "duration": 11,
+                    "petId": pet_id,
+                    "videoState": 6,
+                }
+            ),
+        )
+        await hass.async_block_till_done(wait_background_tasks=True)
+    clips = await hass.async_add_executor_job(recorder.store.clips)
+    # Only the visit inside the clip counts; the one 10 minutes earlier not.
+    assert clips[0].meta["pets"] == [{"id": 2520682, "name": "2520682"}]
+    assert hass.states.get(LAST).attributes["pets"] == ["2520682"]
+
+
+async def test_nobody_steps_in(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, tmp_path: Path, clock: Clock
+) -> None:
+    entry = await _setup(hass, tmp_path)
+    recorder = entry.runtime_data.recorder
+    _push(hass, petCloseState=True, weightPottyPetState=False)
+    await hass.async_block_till_done()
+    FakeStream.instances[0].play(5)
+    _push(hass, petCloseState=False, weightPottyPetState=False)
+    await hass.async_block_till_done()
+    clock.now += recorder_module.ARM_TIMEOUT + 1
+    await _tick(hass, entry)
+    assert not recorder.armed
+    assert not tmp_path.joinpath("luma-beef").exists()
+
+
+async def test_recording_off_only_button(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, tmp_path: Path, clock: Clock
+) -> None:
+    entry = await _setup(hass, tmp_path, record=False)
+    recorder = entry.runtime_data.recorder
+    stream = FakeStream.instances[0]
+    _push(hass, petCloseState=True, weightPottyPetState=True)
+    await hass.async_block_till_done()
+    assert not recorder.armed
+
+    await hass.services.async_call(
+        "button", "press", {"entity_id": BUTTON}, blocking=True
+    )
+    assert hass.states.get(RECORDING).state == STATE_ON
+    stream.play(5)
+    clock.now += recorder_module.MANUAL_CLIP - 1
+    await _tick(hass, entry)
+    assert hass.states.get(RECORDING).state == STATE_ON
+    clock.now += 2
+    await _tick(hass, entry)
+    assert hass.states.get(RECORDING).state == STATE_OFF
+    assert not recorder.armed
+    clips = await hass.async_add_executor_job(recorder.store.clips)
+    assert [clip.meta["trigger"] for clip in clips] == ["manual"]
+    assert clips[0].meta["lead_in"] == 0
+
+
+async def test_button_needs_the_camera(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, tmp_path: Path
+) -> None:
+    entry = await _setup(hass, tmp_path, host=False)
+    assert hass.states.get(BUTTON).state == "unavailable"
+    assert not entry.runtime_data.recorder.async_record_clip()
+    button = hass.data["button"].get_entity(BUTTON)
+    with pytest.raises(HomeAssistantError):
+        await button.async_press()
+
+
+async def test_short_clip_dropped(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, tmp_path: Path, clock: Clock
+) -> None:
+    entry = await _setup(hass, tmp_path, record=False)
+    recorder = entry.runtime_data.recorder
+    recorder.async_record_clip(1)
+    FakeStream.instances[0].play(1)
+    clock.now += 2
+    await _tick(hass, entry)
+    assert await hass.async_add_executor_job(recorder.store.clips) == []
+    assert list(tmp_path.rglob("*.ts")) == []
+
+
+async def test_unload_finishes_the_clip(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, tmp_path: Path, clock: Clock
+) -> None:
+    entry = await _setup(hass, tmp_path, record=False)
+    recorder = entry.runtime_data.recorder
+    recorder.async_record_clip()
+    FakeStream.instances[0].play(4)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    clips = await hass.async_add_executor_job(ClipStore(tmp_path, "luma-beef").clips)
+    assert len(clips) == 1
+
+
+def _make_clip(root: Path, day: str, stem: str, size: int) -> None:
+    folder = root / "luma-beef" / day
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"{stem}.mp4").write_bytes(b"x" * size)
+    (folder / f"{stem}.jpg").write_bytes(b"\xff\xd8")
+    (folder / f"{stem}.json").write_text(
+        json.dumps({"start": f"{day}T{stem[:2]}:{stem[2:4]}:{stem[4:]}+01:00"})
+    )
+
+
+def test_cleanup(tmp_path: Path) -> None:
+    store = ClipStore(tmp_path, "luma-beef")
+    _make_clip(tmp_path, "2026-11-01", "080000", 10)
+    _make_clip(tmp_path, "2026-12-09", "080000", 10)
+    _make_clip(tmp_path, "2026-12-14", "080000", 100)
+    _make_clip(tmp_path, "2026-12-15", "080000", 100)
+    _make_clip(tmp_path, "2026-12-15", "090000", 100)
+    stale = tmp_path / "luma-beef" / "2026-12-15" / "070000.part.ts"
+    stale.write_bytes(b"ts")
+    # Keep 7 days: everything before 2026-12-09 goes.
+    assert store.cleanup(7, 0, date(2026, 12, 15)) == 1
+    assert [c.key for c in store.clips()] == [
+        "2026-12-15/090000",
+        "2026-12-15/080000",
+        "2026-12-14/080000",
+        "2026-12-09/080000",
+    ]
+    # Fresh part files stay (a recording may be running).
+    assert stale.exists()
+    # At most 250 bytes: the oldest go first.
+    store.cleanup(7, 300, date(2026, 12, 15))
+    assert [c.key for c in store.clips()] == ["2026-12-15/090000", "2026-12-15/080000"]
+    assert not (tmp_path / "luma-beef" / "2026-12-09").exists()
+
+
+def test_paths_are_checked(tmp_path: Path) -> None:
+    store = ClipStore(tmp_path, "luma-beef")
+    assert store.path("../x", "080000", "mp4") is None
+    assert store.path("2026-12-15", "../../etc", "mp4") is None
+    assert store.path("2026-12-15", "080000", "py") is None
+    assert store.path("2026-12-15", "080000-2", "jpg") is not None
+
+
+async def test_frontend_api(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    tmp_path: Path,
+    hass_ws_client,
+    hass_client,
+    hass_client_no_auth,
+) -> None:
+    await async_setup_component(hass, "http", {})
+    _make_clip(tmp_path, "2026-12-15", "080000", 10)
+    _make_clip(tmp_path, "2026-12-15", "090000", 20)
+    entry = await _setup(hass, tmp_path, record=False)
+    device_id = entry.runtime_data.device_id
+
+    ws = await hass_ws_client(hass)
+    await ws.send_json({"id": 1, "type": f"{DOMAIN}/recordings"})
+    result = (await ws.receive_json())["result"]
+    assert [item["id"].split("/", 1)[1] for item in result["recordings"]] == [
+        "2026-12-15/090000",
+        "2026-12-15/080000",
+    ]
+    assert result["devices"][0]["device_id"] == device_id
+    assert result["devices"][0]["count"] == 2
+    item = result["recordings"][0]
+    assert item["device_id"] == device_id
+    assert "authSig=" in item["video"] and "authSig=" in item["thumbnail"]
+
+    # The signed URL works without a login, the plain one does not.
+    client = await hass_client_no_auth()
+    response = await client.get(item["video"])
+    assert response.status == 200
+    assert response.headers["Content-Type"] == "video/mp4"
+    assert await response.read() == b"x" * 20
+    response = await client.get(item["video"].split("?")[0])
+    assert response.status == 401
+    # Unknown names give 404.
+    authed = await hass_client()
+    plain = item["video"].split("?")[0]
+    assert (await authed.get(plain.replace("090000", "100000"))).status == 404
+    assert (
+        await authed.get(plain.replace("090000.mp4", "..%2F..%2Fx.mp4"))
+    ).status in (
+        400,
+        404,
+    )
+    assert (await authed.get(plain.replace(".mp4", ".json"))).status == 404
+
+
+async def test_delete(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, tmp_path: Path, hass_ws_client
+) -> None:
+    _make_clip(tmp_path, "2026-12-15", "080000", 10)
+    _make_clip(tmp_path, "2026-12-15", "090000", 10)
+    entry = await _setup(hass, tmp_path, record=False)
+    assert hass.states.get(LAST).state.startswith("2026-12-15T08:00:00")
+    ws = await hass_ws_client(hass)
+    clip_id = f"{entry.entry_id}/2026-12-15/090000"
+    await ws.send_json(
+        {"id": 1, "type": f"{DOMAIN}/recordings/delete", "recording": clip_id}
+    )
+    assert (await ws.receive_json())["success"]
+    await hass.async_block_till_done()
+    assert not (tmp_path / "luma-beef" / "2026-12-15" / "090000.mp4").exists()
+    assert hass.states.get(LAST).state.startswith("2026-12-15T07:00:00")
+    await ws.send_json(
+        {"id": 2, "type": f"{DOMAIN}/recordings/delete", "recording": clip_id}
+    )
+    assert (await ws.receive_json())["error"]["code"] == "not_found"
+
+
+async def test_media_source(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, tmp_path: Path
+) -> None:
+    assert await async_setup_component(hass, "media_source", {})
+    _make_clip(tmp_path, "2026-12-14", "080000", 10)
+    _make_clip(tmp_path, "2026-12-15", "093000", 10)
+    entry = await _setup(hass, tmp_path, record=False)
+    root = await async_browse_media(hass, f"media-source://{DOMAIN}")
+    assert [child.title for child in root.children] == ["Luma"]
+    device = await async_browse_media(hass, root.children[0].media_content_id)
+    assert [child.title for child in device.children] == ["2026-12-15", "2026-12-14"]
+    day = await async_browse_media(hass, device.children[0].media_content_id)
+    assert [child.title for child in day.children] == ["09:30:00"]
+    assert day.children[0].can_play
+    media = await async_resolve_media(hass, day.children[0].media_content_id, None)
+    assert media.mime_type == "video/mp4"
+    assert media.url.startswith(f"/api/{DOMAIN}/recordings/{entry.entry_id}/")
+
+
+async def test_clip_cut_off_by_a_restart(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, tmp_path: Path
+) -> None:
+    store = ClipStore(tmp_path, "luma-beef")
+    part = store.part_path("2026-12-15", "201500")
+    part.parent.mkdir(parents=True)
+    muxer = MpegTsMuxer()
+    with part.open("wb") as file:
+        for index, (data, key) in enumerate(PACKETS[:100]):
+            file.write(muxer.mux(data, key, 1000 + index * 40))
+    entry = await _setup(hass, tmp_path, record=False)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    clips = await hass.async_add_executor_job(store.clips)
+    assert [clip.key for clip in clips] == ["2026-12-15/201500"]
+    assert clips[0].meta["trigger"] == "interrupted"
+    assert 3.5 <= clips[0].meta["duration"] <= 4.5
+    assert not part.exists()
+    assert (part.parent / "201500.jpg").exists()
+    assert entry.runtime_data.recorder.last_clip is not None

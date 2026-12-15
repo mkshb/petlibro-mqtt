@@ -2,7 +2,8 @@
   "domain": "petlibro_mqtt",
   "name": "PETLIBRO MQTT (local)",
   "after_dependencies": [
-    "frontend"
+    "frontend",
+    "media_source"
   ],
   "codeowners": [
     "@mkshb"

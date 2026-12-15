@@ -3,8 +3,9 @@
 No Home Assistant imports (aiohttp only). Home Assistant's stream
 integration or its go2rtc reads the URL like any MPEG-TS source. The camera
 session runs only while someone watches: it starts with the first viewer and
-ends IDLE_STOP seconds after the last one left. A camera that stops sending
-is reconnected with a growing pause.
+ends IDLE_STOP seconds after the last one left. Listeners inside the
+integration (the recorder) count as viewers. A camera that stops sending is
+reconnected with a growing pause.
 """
 
 from __future__ import annotations
@@ -84,6 +85,7 @@ class CameraStream:
         self._runner: web.AppRunner | None = None
         self._port: int | None = None
         self._viewers: set[_Viewer] = set()
+        self._listeners: list[Callable[[VideoFrame], None]] = []
         self._session: asyncio.Task | None = None
         self._stop_session: asyncio.Future | None = None
         self._idle: asyncio.TimerHandle | None = None
@@ -91,6 +93,41 @@ class CameraStream:
         self._start_lock = asyncio.Lock()
         self.last_keyframe: bytes | None = None
         self.last_keyframe_at = 0.0
+
+    def add_listener(
+        self, on_frame: Callable[[VideoFrame], None]
+    ) -> Callable[[], None]:
+        """Receive every frame; the camera session runs while one listens."""
+        self._listeners.append(on_frame)
+        self._ensure_session()
+
+        def remove() -> None:
+            if on_frame in self._listeners:
+                self._listeners.remove(on_frame)
+            self._idle_later()
+
+        return remove
+
+    @property
+    def _wanted(self) -> bool:
+        return not self._stopped and bool(self._viewers or self._listeners)
+
+    def _ensure_session(self) -> None:
+        """Start the camera session if it does not run."""
+        if self._idle:
+            self._idle.cancel()
+            self._idle = None
+        if not self.active and self._wanted:
+            self._session = asyncio.get_running_loop().create_task(
+                self._async_session(), name=f"{self._name} camera"
+            )
+
+    def _idle_later(self) -> None:
+        """End the session IDLE_STOP seconds after the last one left."""
+        if not self._wanted and not self._stopped and self._idle is None:
+            self._idle = asyncio.get_running_loop().call_later(
+                IDLE_STOP, self._idle_stop
+            )
 
     @property
     def active(self) -> bool:
@@ -120,6 +157,7 @@ class CameraStream:
         entry unloads.
         """
         self._stopped = True
+        self._listeners.clear()
         for viewer in self._viewers:
             viewer.close()
         if self._idle:
@@ -142,13 +180,7 @@ class CameraStream:
         await response.prepare(request)
         viewer = _Viewer()
         self._viewers.add(viewer)
-        if self._idle:
-            self._idle.cancel()
-            self._idle = None
-        if not self.active:
-            self._session = asyncio.get_running_loop().create_task(
-                self._async_session(), name=f"{self._name} camera"
-            )
+        self._ensure_session()
         try:
             while True:
                 try:
@@ -165,15 +197,12 @@ class CameraStream:
             pass
         finally:
             self._viewers.discard(viewer)
-            if not self._viewers and not self._stopped:
-                self._idle = asyncio.get_running_loop().call_later(
-                    IDLE_STOP, self._idle_stop
-                )
+            self._idle_later()
         return response
 
     def _idle_stop(self) -> None:
         self._idle = None
-        if not self._viewers:
+        if not self._wanted:
             self._end_session()
 
     def _end_session(self) -> None:
@@ -186,11 +215,16 @@ class CameraStream:
             self.last_keyframe_at = time.monotonic()
         for viewer in self._viewers:
             viewer.offer(frame)
+        for listener in list(self._listeners):
+            try:
+                listener(frame)
+            except Exception:
+                _LOGGER.exception("%s: frame listener failed", self._name)
 
     async def _async_session(self) -> None:
         retry = RETRY_MIN
         loop = asyncio.get_running_loop()
-        while self._viewers:
+        while self._wanted:
             host, uid = self._host(), self._uid()
             if not host or not uid:
                 _LOGGER.debug("%s: camera address or UID unknown", self._name)

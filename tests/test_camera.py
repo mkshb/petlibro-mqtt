@@ -130,7 +130,7 @@ class FakeStream:
 
 
 async def test_live_view(hass: HomeAssistant, mqtt_mock: MqttMockHAClient) -> None:
-    with patch("custom_components.petlibro_mqtt.camera.CameraStream", FakeStream):
+    with patch("custom_components.petlibro_mqtt.CameraStream", FakeStream):
         entry = await _setup(hass, {CONF_CAMERA_HOST: HOST})
         camera = hass.data["camera"].get_entity(CAMERA)
         assert camera.supported_features & CameraEntityFeature.STREAM

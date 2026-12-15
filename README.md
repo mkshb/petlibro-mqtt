@@ -28,6 +28,9 @@ use the same protocol and can be added (see [Contributing](#contributing)).
   recognition sensitivity.
 - **Camera**: live view and still pictures straight from the device (no
   account, no vendor library, no extra program).
+- **Recording visits (optional)**: a video of every visit, kept on your own
+  disk or NAS for as many days as you like, in the media browser and in a
+  visits card. No cloud, no subscription.
 - **Pets**: pets bound to the device in the app become their own devices.
 - **Cloud relay (optional)**: keeps the app, notifications and cloud features
   working while the device talks only to your broker.
@@ -76,6 +79,7 @@ Settings → Devices & services → PETLIBRO MQTT → the device → *Configure*
 | Relay to the PETLIBRO cloud | Keeps the app working. Needs the device login. Off: the app shows the device as offline. |
 | Device user name / password | The device's MQTT login (filled in by the capture). |
 | Device address (camera) | The device's IP address, for the camera. |
+| Recording visits | On/off, folder, how many days to keep, size limit (see [Recording visits](#recording-visits)). |
 | Advanced | Cloud host and certificate key pins; leave empty. |
 
 ## With or without the cloud
@@ -93,6 +97,34 @@ Settings → Devices & services → PETLIBRO MQTT → the device → *Configure*
 Set the device's IP address in the options. The camera works once the
 device has restarted after installing the integration (it reports its camera
 ID only when it starts). The live view runs only while someone watches it.
+
+## Recording visits
+
+Turn on *Record visits* in the device's options. The integration then
+records a video of every visit, straight from the camera on your network:
+
+- A video starts when a cat is inside and ends ten seconds after it left.
+  When something comes near the device first, the camera starts early, so
+  the video includes up to ten seconds before the cat stepped in.
+- Per visit: an MP4 (the camera's own H.264, not re-encoded, about 10 MB a
+  minute), a thumbnail and a small JSON file (start, duration, detections,
+  weight).
+- **Folder**: empty means `petlibro` in Home Assistant's media folder
+  (`/media/petlibro` on Home Assistant OS). For a NAS, add it under
+  Settings → System → Storage → *Add network storage* (it is mounted below
+  `/media`) and enter that folder. Other folders must be in
+  `allowlist_external_dirs`.
+- **Keep for** (default 30 days) and **at most** (GB, 0 = no limit): older
+  videos are deleted every night, the oldest first above the size limit.
+- **Media browser** → *PETLIBRO* → device → day → visit.
+- Entities: *Recording* (on while recording), *Last recording* (when, with
+  detections and pets as attributes) and the button *Record video* (30
+  seconds, also with recording off: handy to try it out).
+
+Beta: real cat visits have not been recorded yet (see
+[Known limitations](#known-limitations)). How early "cat nearby" and "cat
+inside" come, and whether the device copes with many camera sessions, is
+still to be seen.
 
 ## Dashboard card
 
@@ -128,8 +160,21 @@ image: /local/luma.jpg              # optional
 The card shows the camera picture (refreshed every minute; *Live* plays the
 live view in the card and stops after five minutes), the state, problems,
 litter, waste bin and filter, the actions, and the settings in tabs. The
-moon opens the sleep mode settings. Labels follow the language of your user
-profile.
+moon opens the sleep mode settings. *REC* shows while a visit is recorded.
+Labels follow the language of your user profile.
+
+### Visits card
+
+*Add card* → *PETLIBRO visits (MQTT)*. Shows the recorded visits of all
+devices (or the one chosen under *Device*) as thumbnails by day, with filters
+by day, detection and cat. Tap a visit to play it in the card; newer/older,
+download, and delete (administrators only).
+
+```yaml
+type: custom:petlibro-mqtt-visits-card
+device_id: <device ID>   # optional: only this device
+title: Litter box         # optional
+```
 
 ## Pets
 

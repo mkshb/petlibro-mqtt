@@ -20,7 +20,7 @@ _LOGGER = logging.getLogger(__name__)
 
 CARD_DIR = Path(__file__).parent / "frontend"
 URL_BASE = f"/{DOMAIN}/frontend"
-CARDS = ("petlibro-mqtt-luma-card.js",)
+CARDS = ("petlibro-mqtt-luma-card.js", "petlibro-mqtt-visits-card.js")
 _DATA_KEY = f"{DOMAIN}_cards_registered"
 
 

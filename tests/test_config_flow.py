@@ -20,6 +20,11 @@ from custom_components.petlibro_mqtt.const import (
     CONF_DEVICE_PASSWORD,
     CONF_DEVICE_USERNAME,
     CONF_MODEL,
+    CONF_RECORD_VISITS,
+    CONF_RECORDING,
+    CONF_RECORDING_FOLDER,
+    CONF_RECORDING_KEEP_DAYS,
+    CONF_RECORDING_MAX_GB,
     CONF_SERIAL,
     DOMAIN,
 )
@@ -154,7 +159,12 @@ async def test_options_relay_needs_credentials(
     assert result["type"] is FlowResultType.FORM
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
-        {CONF_CLOUD_RELAY: True, CONF_DEVICE_USERNAME: " ", CONF_ADVANCED: {}},
+        {
+            CONF_CLOUD_RELAY: True,
+            CONF_DEVICE_USERNAME: " ",
+            CONF_RECORDING: {},
+            CONF_ADVANCED: {},
+        },
     )
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": "credentials_required"}
@@ -170,6 +180,7 @@ async def test_options_relay_saved(
             CONF_CLOUD_RELAY: True,
             CONF_DEVICE_USERNAME: " user ",
             CONF_DEVICE_PASSWORD: "pass",
+            CONF_RECORDING: {},
             CONF_ADVANCED: {CONF_CLOUD_HOST: "", CONF_CLOUD_KEY_PINS: "pin"},
         },
     )
@@ -178,6 +189,7 @@ async def test_options_relay_saved(
         CONF_CLOUD_RELAY: True,
         CONF_DEVICE_USERNAME: "user",
         CONF_DEVICE_PASSWORD: "pass",
+        CONF_RECORDING: RECORDING_DEFAULTS,
         CONF_ADVANCED: {CONF_CLOUD_KEY_PINS: "pin"},
     }
 
@@ -187,7 +199,49 @@ async def test_options_relay_off_without_credentials(
 ) -> None:
     result = await hass.config_entries.options.async_init(config_entry.entry_id)
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_CLOUD_RELAY: False, CONF_ADVANCED: {}}
+        result["flow_id"],
+        {CONF_CLOUD_RELAY: False, CONF_RECORDING: {}, CONF_ADVANCED: {}},
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert config_entry.options == {CONF_CLOUD_RELAY: False, CONF_ADVANCED: {}}
+    assert config_entry.options == {
+        CONF_CLOUD_RELAY: False,
+        CONF_RECORDING: RECORDING_DEFAULTS,
+        CONF_ADVANCED: {},
+    }
+
+
+RECORDING_DEFAULTS = {
+    CONF_RECORD_VISITS: False,
+    CONF_RECORDING_KEEP_DAYS: 30,
+    CONF_RECORDING_MAX_GB: 0,
+}
+
+
+async def test_options_recording(
+    hass: HomeAssistant, config_entry: MockConfigEntry
+) -> None:
+    hass.config.media_dirs = {"local": "/media"}
+    hass.config.allowlist_external_dirs = {"/media"}
+    result = await hass.config_entries.options.async_init(config_entry.entry_id)
+    assert result["description_placeholders"]["default_folder"] == "/media/petlibro"
+    recording = {
+        CONF_RECORD_VISITS: True,
+        CONF_RECORDING_FOLDER: "/etc/petlibro",
+        CONF_RECORDING_KEEP_DAYS: 7,
+        CONF_RECORDING_MAX_GB: 2.5,
+    }
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {CONF_CLOUD_RELAY: False, CONF_RECORDING: recording, CONF_ADVANCED: {}},
+    )
+    assert result["errors"] == {"base": "folder_not_allowed"}
+    recording[CONF_RECORDING_FOLDER] = " /media/nas/cats "
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {CONF_CLOUD_RELAY: False, CONF_RECORDING: recording, CONF_ADVANCED: {}},
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert config_entry.options[CONF_RECORDING] == {
+        **recording,
+        CONF_RECORDING_FOLDER: "/media/nas/cats",
+    }

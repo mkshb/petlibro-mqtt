@@ -16,8 +16,11 @@ from .card import async_setup_cards
 from .const import CONF_CLOUD_RELAY, CONF_MODEL, CONF_SERIAL, DOMAIN
 from .coordinator import PetlibroCoordinator
 from .hub import async_get_hub
+from .kalay.stream import CameraStream
 from .models import MODELS
 from .pet_entities import PET_PREFIX, is_pets_entry, pet_id_of
+from .recorder import Recorder
+from .recordings_api import async_setup_recordings_api
 from .relay import CloudRelay
 
 _LOGGER = logging.getLogger(__name__)
@@ -38,6 +41,7 @@ PETS_PLATFORMS: list[Platform] = [Platform.SENSOR]
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up one device, or the Pets entry."""
     await async_setup_cards(hass)
+    async_setup_recordings_api(hass)
     hub = async_get_hub(hass)
     if is_pets_entry(entry):
         entry.runtime_data = hub
@@ -54,6 +58,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await coordinator.async_start()
     entry.runtime_data = coordinator
     entry.async_on_unload(coordinator.async_stop)
+    if coordinator.model.has_camera:
+        stream = CameraStream(
+            coordinator.display_name,
+            lambda: coordinator.camera_host,
+            lambda: coordinator.data.camera_uid,
+        )
+        coordinator.camera_stream = stream
+        entry.async_on_unload(stream.async_stop)
+        recorder = Recorder(hass, coordinator)
+        coordinator.recorder = recorder
+        await recorder.async_start()
+        entry.async_on_unload(recorder.async_stop)
     if entry.options.get(CONF_CLOUD_RELAY):
         relay = CloudRelay(
             hass,

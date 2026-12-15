@@ -1,0 +1,219 @@
+"""Recorded visits on disk.
+
+    <root>/<device folder>/<YYYY-MM-DD>/<HHMMSS>.mp4   the video
+                                       /<HHMMSS>.jpg   its thumbnail
+                                       /<HHMMSS>.json  start, duration, ...
+
+Day and time are local time. Everything here does file I/O: call it in the
+executor.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+import json
+import logging
+from pathlib import Path
+import re
+import shutil
+import time
+from typing import TYPE_CHECKING, Any
+
+from .const import DEFAULT_RECORDING_SUBFOLDER
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
+
+_LOGGER = logging.getLogger(__name__)
+
+DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+STEM_RE = re.compile(r"^\d{6}(-\d{1,3})?$")
+MIME_TYPES = {"mp4": "video/mp4", "jpg": "image/jpeg"}
+PART_SUFFIX = ".part.ts"
+# A leftover of a recording that was cut off (crash, power loss).
+STALE_PART_AGE = 3600  # seconds
+
+
+def default_root(hass: HomeAssistant) -> Path:
+    """Default folder: "petlibro" in Home Assistant's first media folder."""
+    dirs = hass.config.media_dirs
+    base = dirs.get("local") or next(iter(dirs.values()), None)
+    return Path(base or hass.config.path("media")) / DEFAULT_RECORDING_SUBFOLDER
+
+
+@dataclass(frozen=True, slots=True)
+class Clip:
+    """One recorded visit."""
+
+    day: str
+    stem: str
+    meta: dict[str, Any]
+    size: int
+
+    @property
+    def key(self) -> str:
+        """`day/stem`, unique within a device folder."""
+        return f"{self.day}/{self.stem}"
+
+    @property
+    def start(self) -> datetime | None:
+        """When the video starts (from the JSON file)."""
+        value = self.meta.get("start")
+        if isinstance(value, str):
+            try:
+                return datetime.fromisoformat(value)
+            except ValueError:
+                return None
+        return None
+
+
+class ClipStore:
+    """The recordings of one device."""
+
+    def __init__(self, root: Path, folder: str) -> None:
+        """`folder` is the device's folder below `root`."""
+        self.root = root
+        self.directory = root / folder
+
+    def path(self, day: str, stem: str, ext: str) -> Path | None:
+        """Path of a clip's file; None for anything that is not one."""
+        if (
+            not DAY_RE.match(day)
+            or not STEM_RE.match(stem)
+            or ext
+            not in (
+                *MIME_TYPES,
+                "json",
+            )
+        ):
+            return None
+        return self.directory / day / f"{stem}.{ext}"
+
+    def new_clip(self, start: datetime) -> tuple[str, str]:
+        """Day and stem for a clip starting at `start` (local time)."""
+        day = start.strftime("%Y-%m-%d")
+        folder = self.directory / day
+        folder.mkdir(parents=True, exist_ok=True)
+        stem = start.strftime("%H%M%S")
+        candidate, number = stem, 1
+        while (folder / f"{candidate}.mp4").exists() or (
+            folder / f"{candidate}{PART_SUFFIX}"
+        ).exists():
+            number += 1
+            candidate = f"{stem}-{number}"
+        return day, candidate
+
+    def part_path(self, day: str, stem: str) -> Path:
+        """The MPEG-TS file a clip is written to while it records."""
+        return self.directory / day / f"{stem}{PART_SUFFIX}"
+
+    def parts(self) -> list[tuple[str, str]]:
+        """Day and stem of every clip still being written (or cut off)."""
+        result: list[tuple[str, str]] = []
+        if not self.directory.is_dir():
+            return result
+        for day_dir in self.directory.iterdir():
+            if day_dir.is_dir() and DAY_RE.match(day_dir.name):
+                for part in day_dir.glob(f"*{PART_SUFFIX}"):
+                    stem = part.name[: -len(PART_SUFFIX)]
+                    if STEM_RE.match(stem):
+                        result.append((day_dir.name, stem))
+        return result
+
+    def clips(self) -> list[Clip]:
+        """All complete clips, newest first."""
+        result: list[Clip] = []
+        if not self.directory.is_dir():
+            return result
+        for day_dir in self.directory.iterdir():
+            if not day_dir.is_dir() or not DAY_RE.match(day_dir.name):
+                continue
+            for video in day_dir.glob("*.mp4"):
+                if not STEM_RE.match(video.stem):
+                    continue
+                meta: dict[str, Any] = {}
+                meta_path = video.with_suffix(".json")
+                try:
+                    loaded = json.loads(meta_path.read_text(encoding="utf-8"))
+                    if isinstance(loaded, dict):
+                        meta = loaded
+                except (OSError, ValueError):
+                    pass
+                try:
+                    size = video.stat().st_size
+                except OSError:
+                    continue
+                result.append(Clip(day_dir.name, video.stem, meta, size))
+        result.sort(key=lambda clip: clip.key, reverse=True)
+        return result
+
+    def delete(self, day: str, stem: str) -> bool:
+        """Remove a clip's files. False if there was no such clip."""
+        found = False
+        for ext in (*MIME_TYPES, "json"):
+            if (path := self.path(day, stem, ext)) and path.exists():
+                path.unlink()
+                found = True
+        self._remove_if_empty(self.directory / day)
+        return found
+
+    def usage(self) -> int:
+        """Bytes used by this device's clips."""
+        total = 0
+        if self.directory.is_dir():
+            for path in self.directory.rglob("*"):
+                if path.is_file():
+                    total += path.stat().st_size
+        return total
+
+    def cleanup(self, keep_days: int, max_bytes: int, today: date) -> int:
+        """Delete clips older than `keep_days` days, then the oldest ones
+        until at most `max_bytes` are used (0: no limit). Returns the number
+        of clips deleted."""
+        deleted = 0
+        if not self.directory.is_dir():
+            return deleted
+        oldest_kept = (today - timedelta(days=keep_days - 1)).isoformat()
+        now = time.time()
+        for day_dir in list(self.directory.iterdir()):
+            if not day_dir.is_dir() or not DAY_RE.match(day_dir.name):
+                continue
+            if day_dir.name < oldest_kept:
+                deleted += len(list(day_dir.glob("*.mp4")))
+                shutil.rmtree(day_dir, ignore_errors=True)
+                continue
+            for part in day_dir.glob(f"*{PART_SUFFIX}"):
+                if now - part.stat().st_mtime > STALE_PART_AGE:
+                    part.unlink(missing_ok=True)
+            self._remove_if_empty(day_dir)
+        if max_bytes > 0:
+            clips = self.clips()
+            total = self.usage()
+            for clip in reversed(clips):
+                if total <= max_bytes:
+                    break
+                sizes = 0
+                for ext in (*MIME_TYPES, "json"):
+                    path = self.path(clip.day, clip.stem, ext)
+                    if path and path.exists():
+                        sizes += path.stat().st_size
+                if self.delete(clip.day, clip.stem):
+                    deleted += 1
+                    total -= sizes
+        if deleted:
+            _LOGGER.debug("Deleted %s old recordings in %s", deleted, self.directory)
+        return deleted
+
+    @staticmethod
+    def _remove_if_empty(folder: Path) -> None:
+        try:
+            if folder.is_dir() and not any(folder.iterdir()):
+                folder.rmdir()
+        except OSError:
+            pass
+
+
+def write_meta(path: Path, meta: dict[str, Any]) -> None:
+    """Write a clip's JSON file."""
+    path.write_text(json.dumps(meta, indent=1, ensure_ascii=False), encoding="utf-8")

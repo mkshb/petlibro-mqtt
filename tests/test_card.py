@@ -59,10 +59,13 @@ async def test_card_added_to_frontend(hass: HomeAssistant) -> None:
         "homeassistant.components.frontend.add_extra_js_url"
     ) as add_extra_js_url:
         await card.async_setup_cards(hass)
-    (url,) = [call.args[1] for call in add_extra_js_url.call_args_list]
-    assert re.fullmatch(
-        rf"/{DOMAIN}/frontend/petlibro-mqtt-luma-card\.js\?v=[0-9a-f]{{12}}", url
-    )
+    urls = [call.args[1] for call in add_extra_js_url.call_args_list]
+    assert len(urls) == 2
+    for name, url in zip(("luma", "visits"), urls, strict=True):
+        assert re.fullmatch(
+            rf"/{DOMAIN}/frontend/petlibro-mqtt-{name}-card\.js\?v=[0-9a-f]{{12}}",
+            url,
+        )
 
 
 async def test_card_skipped_without_http(hass: HomeAssistant) -> None:

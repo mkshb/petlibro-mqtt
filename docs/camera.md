@@ -109,5 +109,7 @@ Home Assistant the RTSP URL.
 ## Next steps
 
 1. Audio.
+2. Recording visits: built (`recorder.py`, see `ideas.md`); to check with
+   real visits.
 
 The vendor SDK stays out: it is licensed, never commit or redistribute it.
