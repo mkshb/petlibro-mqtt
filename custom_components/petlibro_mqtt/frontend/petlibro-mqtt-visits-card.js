@@ -12,7 +12,7 @@ const VISITS_RELOAD_MS = 10 * 60000;
 const VISITS_TEXT = {
   en: {
     title: "Visits", video: "1 video", videos: "{n} videos", today: "Today", yesterday: "Yesterday",
-    allDays: "All days", all: "All", detected: "Detected", more: "Show more",
+    allDays: "All days", allDevices: "All devices", all: "All", detected: "Detected", more: "Show more",
     empty: "No videos yet.", emptyOff: "Turn on “Record visits” in the device's options, or press “Record video”.",
     recording: "Recording", manual: "Recorded by hand", interrupted: "Cut off by a restart",
     leadIn: "{n} s before the visit", older: "Older", newer: "Newer", download: "Download", delete: "Delete",
@@ -22,7 +22,7 @@ const VISITS_TEXT = {
   },
   de: {
     title: "Besuche", video: "1 Video", videos: "{n} Videos", today: "Heute", yesterday: "Gestern",
-    allDays: "Alle Tage", all: "Alle", detected: "Erkannt", more: "Mehr anzeigen",
+    allDays: "Alle Tage", allDevices: "Alle Geräte", all: "Alle", detected: "Erkannt", more: "Mehr anzeigen",
     empty: "Noch keine Videos.", emptyOff: "Schalte „Besuche aufnehmen“ in den Optionen des Geräts ein oder drücke „Video aufnehmen“.",
     recording: "Aufnahme läuft", manual: "Von Hand aufgenommen", interrupted: "Durch einen Neustart abgebrochen",
     leadIn: "{n} s vor dem Besuch", older: "Älter", newer: "Neuer", download: "Herunterladen", delete: "Löschen",
@@ -54,7 +54,7 @@ class PetlibroMqttVisitsCard extends HTMLElement {
     this._items = null;
     this._devices = [];
     this._shown = VISITS_PAGE;
-    this._filter = { day: "", kind: "all" };
+    this._filter = { day: "", kind: "all", device: "" };
     this._open = null;
     this._watchKey = null;
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
@@ -173,9 +173,10 @@ class PetlibroMqttVisitsCard extends HTMLElement {
 
   // ── filtering ──────────────────────────────────────────────
   _filtered() {
-    const { day, kind } = this._filter;
+    const { day, kind, device } = this._filter;
     return (this._items || []).filter((item) => {
       if (day && item.day !== day) return false;
+      if (device && item.device_id !== device) return false;
       if (kind === "detected") return (item.detections || []).length > 0;
       if (kind.startsWith("pet:")) return this._pets(item).includes(kind.slice(4));
       return true;
@@ -235,6 +236,11 @@ class PetlibroMqttVisitsCard extends HTMLElement {
           <option value="">${vEsc(t.allDays)}</option>
           ${days.map((d) => `<option value="${vEsc(d)}" ${d === this._filter.day ? "selected" : ""}>${vEsc(this._dayLabel(d))}</option>`).join("")}
         </select>
+        ${this._devices.length > 1 ? `
+        <select data-device aria-label="${vEsc(t.allDevices)}">
+          <option value="">${vEsc(t.allDevices)}</option>
+          ${this._devices.map((d) => `<option value="${vEsc(d.device_id)}" ${d.device_id === this._filter.device ? "selected" : ""}>${vEsc(d.device)}</option>`).join("")}
+        </select>` : ""}
         ${hasDetections || pets.length ? chip("all", t.all) : ""}
         ${hasDetections ? chip("detected", t.detected) : ""}
         ${pets.map((p) => chip(`pet:${p}`, p)).join("")}
@@ -263,7 +269,7 @@ class PetlibroMqttVisitsCard extends HTMLElement {
           ${item.thumbnail ? `<img loading="lazy" alt="" src="${vEsc(item.thumbnail)}">` : `<ha-icon class="nothumb" icon="mdi:filmstrip"></ha-icon>`}
           ${marks.length ? `<span class="marks">${marks.join("")}</span>` : ""}
           ${pets.length ? `<span class="pet">${vEsc(pets.join(", "))}</span>` : ""}
-          <span class="meta"><span>${vEsc(this._time(item))}${multi ? ` · ${vEsc(item.device || "")}` : ""}</span><span>${vEsc(this._duration(item.duration))}</span></span>
+          <span class="meta"><span class="where">${vEsc(this._time(item))}${multi ? ` · ${vEsc(item.device || "")}` : ""}</span><span>${vEsc(this._duration(item.duration))}</span></span>
         </button>`;
     }
     if (day !== null) html += "</div>";
@@ -324,7 +330,11 @@ class PetlibroMqttVisitsCard extends HTMLElement {
   }
 
   _onChange(ev) {
-    if (ev.target?.dataset?.day !== undefined) {
+    if (ev.target?.dataset?.device !== undefined) {
+      this._filter.device = ev.target.value;
+      this._shown = VISITS_PAGE;
+      this._render();
+    } else if (ev.target?.dataset?.day !== undefined) {
       this._filter.day = ev.target.value;
       this._shown = VISITS_PAGE;
       this._render();
@@ -383,6 +393,7 @@ const VISITS_STYLE = `
   .tile::after { content: ""; position: absolute; inset: 55% 0 0; background: linear-gradient(transparent, rgba(0, 0, 0, 0.65)); }
   .meta { position: absolute; left: 8px; right: 8px; bottom: 6px; z-index: 1; display: flex; justify-content: space-between; gap: 6px;
     font-size: 0.8em; font-weight: 500; white-space: nowrap; overflow: hidden; }
+  .meta .where { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .marks { position: absolute; left: 6px; top: 6px; z-index: 1; display: flex; gap: 2px; padding: 2px 4px; border-radius: 8px;
     background: rgba(0, 0, 0, 0.55); --mdc-icon-size: 16px; }
   .pet { position: absolute; right: 6px; top: 6px; z-index: 1; padding: 2px 8px; border-radius: 8px; font-size: 0.75em;

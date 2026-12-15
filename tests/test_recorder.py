@@ -309,7 +309,7 @@ async def test_camera_ai_starts_a_visit(
     assert clips[0].meta["pets"] == []
 
     # The device names the cat after the clip ended (PET_POTTY_EVENT).
-    start_ms = int(clips[0].start.timestamp() * 1000) + 1500
+    start_ms = int(clips[0].start.timestamp() * 1000)
     for msg_id, pet_id, when in (
         ("p0", 1000003, start_ms - 600_000),
         ("p1", 1000003, start_ms),
