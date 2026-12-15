@@ -64,7 +64,7 @@ use the same protocol and can be added (see [Contributing](#contributing)).
 
 **The network part in 90 seconds** (video, no sound):
 
-<a href="docs/video/network-setup.mp4?raw=true"><img src="docs/images/network-setup-video.png" alt="Explainer video: the two router rules, the device login, the local camera and the optional relay" width="480"></a>
+<a href="docs/video/network-setup.mp4"><img src="docs/images/network-setup-video.png" alt="Explainer video: the two router rules, the device login, the local camera and the optional relay" width="480"></a>
 
 1. Set up the router rules ([network setup guide](docs/network-setup.md)).
 2. Get the device's MQTT login: Settings → Devices & services → Add
