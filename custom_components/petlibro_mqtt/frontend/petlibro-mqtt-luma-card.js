@@ -1,0 +1,629 @@
+/* PETLIBRO Luma card. Shipped with the PETLIBRO MQTT (local) integration and
+ * served from /petlibro_mqtt/frontend/, so no dashboard resource is needed.
+ * The camera picture of the device on top, status and actions below, the
+ * settings in tabs. One file, no build step. */
+const CARD_VERSION = "0.1.0";
+const DOMAIN = "petlibro_mqtt";
+const CARD_TAG = "petlibro-mqtt-luma-card";
+const PICTURE_REFRESH_MS = 60000;
+// The live view in the card stops by itself after this long.
+const LIVE_MAX_MS = 5 * 60000;
+
+// role -> [entity domain, translation_key] of this integration
+const ROLES = {
+  activity: ["sensor", "activity"],
+  lastClean: ["sensor", "last_clean"],
+  filter: ["sensor", "filter_replacement"],
+  catInside: ["binary_sensor", "cat_inside"],
+  binFull: ["binary_sensor", "waste_bin_full"],
+  binMissing: ["binary_sensor", "waste_bin_missing"],
+  lowLitter: ["binary_sensor", "low_litter"],
+  autoPaused: ["binary_sensor", "auto_clean_paused"],
+  weightError: ["binary_sensor", "weight_sensor_error"],
+  weightAbnormal: ["binary_sensor", "weight_abnormal"],
+  doorStuck: ["binary_sensor", "door_motor_stuck"],
+  interrupted: ["binary_sensor", "cleaning_interrupted"],
+  clean: ["button", "clean"],
+  level: ["button", "level"],
+  empty: ["button", "empty"],
+  cancel: ["button", "cancel"],
+  camera: ["camera", "camera"],
+  autoClean: ["switch", "auto_clean"],
+  cleanDelay: ["number", "clean_delay"],
+  cleanMode: ["select", "clean_mode"],
+  avoidRepeat: ["switch", "avoid_repeat_clean"],
+  coverAssist: ["switch", "waste_cover_assist"],
+  odorAuto: ["switch", "odor_control_auto"],
+  odorMode: ["select", "odor_control_mode"],
+  odorStart: ["time", "odor_control_schedule_start"],
+  odorEnd: ["time", "odor_control_schedule_end"],
+  odorFan: ["select", "odor_control_fan_speed"],
+  odorAfterUse: ["switch", "odor_control_after_use"],
+  odorManual: ["switch", "odor_control_manual"],
+  odorManualFan: ["select", "odor_control_manual_fan_speed"],
+  odorTimerOff: ["switch", "odor_control_timer_off"],
+  odorTimerInterval: ["select", "odor_control_timer_off_interval"],
+  cameraOn: ["switch", "camera"],
+  nightVision: ["select", "night_vision"],
+  fillLight: ["switch", "fill_light"],
+  audioRec: ["switch", "audio_recording"],
+  camHours: ["select", "camera_active_hours"],
+  camStart: ["time", "camera_start"],
+  camEnd: ["time", "camera_end"],
+  petDetection: ["switch", "pet_detection"],
+  recognition: ["select", "pet_recognition"],
+  sleep: ["switch", "sleep_mode"],
+  sleepHours: ["select", "sleep_mode_hours"],
+  sleepStart: ["time", "sleep_mode_start"],
+  sleepEnd: ["time", "sleep_mode_end"],
+  sleepClean: ["switch", "sleep_mode_clean"],
+  sleepOdor: ["switch", "sleep_mode_odor_control"],
+  childLock: ["switch", "child_lock"],
+  sound: ["switch", "sound"],
+  volume: ["number", "volume"],
+  lights: ["switch", "indicator_lights"],
+};
+// A device is a Luma when it has this entity.
+const LUMA_MARKER = "button:level";
+const PROBLEMS = ["weightError", "weightAbnormal", "doorStuck", "interrupted"];
+const BUSY = new Set(["cleaning", "leveling", "emptying", "paused", "stopping", "working"]);
+const BAD = new Set(["unavailable", "unknown", ""]);
+
+// A row: [role, kind] or [role, kind, condition]. Kinds: toggle, select, number, time.
+const TABS = {
+  clean: [
+    ["autoClean", "toggle"],
+    ["cleanDelay", "number", (c) => c._on("autoClean")],
+    ["cleanMode", "select", (c) => c._on("autoClean")],
+    ["avoidRepeat", "toggle"],
+    ["coverAssist", "toggle"],
+  ],
+  odor: [
+    ["odorAuto", "toggle"],
+    ["odorMode", "select", (c) => c._on("odorAuto")],
+    ["odorStart", "time", (c) => c._on("odorAuto") && c._is("odorMode", "schedule")],
+    ["odorEnd", "time", (c) => c._on("odorAuto") && c._is("odorMode", "schedule")],
+    ["odorFan", "select", (c) => c._on("odorAuto")],
+    ["odorAfterUse", "toggle"],
+    ["odorManual", "toggle"],
+    ["odorManualFan", "select"],
+    ["odorTimerOff", "toggle"],
+    ["odorTimerInterval", "select", (c) => c._on("odorTimerOff")],
+  ],
+  camera: [
+    ["cameraOn", "toggle"],
+    ["camHours", "select"],
+    ["camStart", "time", (c) => c._is("camHours", "custom")],
+    ["camEnd", "time", (c) => c._is("camHours", "custom")],
+    ["nightVision", "select"],
+    ["fillLight", "toggle"],
+    ["audioRec", "toggle"],
+    ["petDetection", "toggle"],
+    ["recognition", "select"],
+  ],
+  device: [
+    ["sleep", "toggle"],
+    ["sleepHours", "select", (c) => c._on("sleep")],
+    ["sleepStart", "time", (c) => c._on("sleep") && c._is("sleepHours", "custom")],
+    ["sleepEnd", "time", (c) => c._on("sleep") && c._is("sleepHours", "custom")],
+    ["sleepClean", "toggle", (c) => c._on("sleep")],
+    ["sleepOdor", "toggle", (c) => c._on("sleep")],
+    ["childLock", "toggle"],
+    ["sound", "toggle"],
+    ["volume", "number", (c) => c._on("sound")],
+    ["lights", "toggle"],
+  ],
+};
+
+const TEXT = {
+  en: {
+    clean: "Cleaning", odor: "Odor", camera: "Camera", device: "Device",
+    doClean: "Clean", doLevel: "Level", doEmpty: "Empty all", doCancel: "Cancel",
+    litter: "Litter", wasteBin: "Waste bin", filter: "Filter",
+    ok: "OK", low: "Low", full: "Full", missing: "Missing", due: "Due", inDays: "in {n} d", today: "today",
+    lastClean: "Last cleaned {t}", never: "Not cleaned yet", offline: "Offline", catInside: "Cat inside",
+    live: "Live", stop: "Stop", sleep: "Sleep mode", noPicture: "No camera picture", cameraOff: "Camera off",
+    confirmEmpty: "Empty all litter from the drum into the waste bin?",
+    noDevice: "No PETLIBRO Luma found.", failed: "Action failed",
+    cfgDevice: "Device", cfgName: "Name (optional)", cfgImage: "Picture URL instead of the camera (optional)",
+  },
+  de: {
+    clean: "Reinigung", odor: "Geruch", camera: "Kamera", device: "Gerät",
+    doClean: "Reinigen", doLevel: "Nivellieren", doEmpty: "Alles leeren", doCancel: "Abbrechen",
+    litter: "Streu", wasteBin: "Abfallbehälter", filter: "Filter",
+    ok: "OK", low: "Niedrig", full: "Voll", missing: "Fehlt", due: "Fällig", inDays: "in {n} T.", today: "heute",
+    lastClean: "Zuletzt gereinigt {t}", never: "Noch nicht gereinigt", offline: "Offline", catInside: "Katze drin",
+    live: "Live", stop: "Stopp", sleep: "Schlafmodus", noPicture: "Kein Kamerabild", cameraOff: "Kamera aus",
+    confirmEmpty: "Die gesamte Streu aus der Trommel in den Abfallbehälter entleeren?",
+    noDevice: "Keine PETLIBRO Luma gefunden.", failed: "Aktion fehlgeschlagen",
+    cfgDevice: "Gerät", cfgName: "Name (optional)", cfgImage: "Bild-URL statt der Kamera (optional)",
+  },
+};
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const domainOf = (entityId) => String(entityId || "").split(".")[0];
+
+function lumaDevices(hass) {
+  const devices = [];
+  for (const ent of Object.values(hass?.entities || {})) {
+    if (!ent || ent.platform !== DOMAIN || !ent.device_id) continue;
+    if (`${domainOf(ent.entity_id)}:${ent.translation_key}` === LUMA_MARKER && !devices.includes(ent.device_id)) devices.push(ent.device_id);
+  }
+  return devices;
+}
+
+function mapEntities(hass, deviceId) {
+  const byKey = {};
+  for (const ent of Object.values(hass?.entities || {})) {
+    if (!ent || ent.platform !== DOMAIN || ent.device_id !== deviceId || !ent.translation_key) continue;
+    byKey[`${domainOf(ent.entity_id)}:${ent.translation_key}`] = ent.entity_id;
+  }
+  const map = {};
+  for (const [role, [domain, key]] of Object.entries(ROLES)) {
+    if (byKey[`${domain}:${key}`]) map[role] = byKey[`${domain}:${key}`];
+  }
+  return map;
+}
+
+class PetlibroMqttLumaCard extends HTMLElement {
+  static getConfigElement() { return document.createElement(`${CARD_TAG}-editor`); }
+
+  static getStubConfig(hass) {
+    const [deviceId] = lumaDevices(hass);
+    return deviceId ? { device_id: deviceId } : {};
+  }
+
+  setConfig(config) {
+    if (!config) throw new Error("Invalid configuration");
+    this._config = { ...config };
+    this._map = null;
+    this._last = null;
+    this._tab = this._tab || "clean";
+    this._render();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    if (this._stream) this._stream.hass = hass;
+    if (!this._config) return;
+    const deviceId = this._config.device_id || lumaDevices(hass)[0];
+    if (deviceId !== this._deviceId || !this._map) {
+      this._deviceId = deviceId;
+      this._map = deviceId ? mapEntities(hass, deviceId) : {};
+      this._last = null;
+    }
+    // Re-render only when a shown state changes, or the formatter (translations, language).
+    const watched = [hass.formatEntityState, hass.locale, ...Object.values(this._map).map((id) => hass.states[id])];
+    if (this._last && watched.length === this._last.length && watched.every((s, i) => s === this._last[i])) return;
+    this._last = watched;
+    this._render();
+  }
+
+  connectedCallback() {
+    this._timer = setInterval(() => this._refreshPicture(), PICTURE_REFRESH_MS);
+    this._onVisibility = () => { if (document.visibilityState !== "visible") this._stopLive(); };
+    document.addEventListener("visibilitychange", this._onVisibility);
+  }
+
+  disconnectedCallback() {
+    clearInterval(this._timer);
+    this._timer = null;
+    document.removeEventListener("visibilitychange", this._onVisibility);
+    this._stopLive();
+  }
+
+  getCardSize() { return 10; }
+  getGridOptions() { return { columns: 12, min_columns: 6 }; }
+
+  get _lang() { return String(this._hass?.locale?.language || this._hass?.language || "en"); }
+  get _t() { return TEXT[this._lang.slice(0, 2)] || TEXT.en; }
+
+  _st(role) { return this._map?.[role] ? this._hass.states[this._map[role]] : undefined; }
+  _on(role) { return this._st(role)?.state === "on"; }
+  _is(role, value) { return this._st(role)?.state === value; }
+  _ok(role) { const s = this._st(role); return !!s && !BAD.has(s.state); }
+  _fmt(role, state) {
+    const s = this._st(role);
+    if (!s) return "";
+    try { return this._hass.formatEntityState(s, state); } catch (e) { return state ?? s.state; }
+  }
+  // The entity's name without the device name in front of it.
+  _name(role) {
+    const s = this._st(role);
+    if (!s) return "";
+    const full = s.attributes?.friendly_name || this._map[role];
+    const device = this._hass.devices?.[this._deviceId];
+    for (const prefix of [device?.name_by_user, device?.name]) {
+      if (prefix && full.startsWith(`${prefix} `)) return full.slice(prefix.length + 1);
+    }
+    return full;
+  }
+  _relative(iso) {
+    const diff = (new Date(iso).getTime() - Date.now()) / 1000;
+    if (!Number.isFinite(diff)) return "";
+    const rtf = new Intl.RelativeTimeFormat(this._lang, { numeric: "auto" });
+    for (const [unit, sec] of [["day", 86400], ["hour", 3600], ["minute", 60]]) {
+      if (Math.abs(diff) >= sec) return rtf.format(Math.round(diff / sec), unit);
+    }
+    return rtf.format(0, "minute");
+  }
+
+  // ── picture ────────────────────────────────────────────────
+  _pictureUrl() {
+    if (this._config.image) return this._config.image;
+    const cam = this._st("camera");
+    if (!cam || cam.state === "unavailable" || !cam.attributes?.entity_picture) return null;
+    const base = cam.attributes.entity_picture;
+    if (!this._picAt) this._picAt = Date.now();
+    return `${base}${base.includes("?") ? "&" : "?"}t=${this._picAt}`;
+  }
+
+  _refreshPicture() {
+    if (this._config?.image || this._live || document.visibilityState !== "visible") return;
+    const img = this.shadowRoot?.querySelector(".media img");
+    if (!img) return;
+    this._picAt = Date.now();
+    const url = this._pictureUrl();
+    if (url) {
+      img.src = url;
+      this._picMode = `img:${url}`;
+    }
+  }
+
+  // ── live view ──────────────────────────────────────────────
+  // HA's own camera player. It is loaded with the picture cards; if it is not
+  // there yet, creating such a card loads it.
+  async _streamElement() {
+    if (!customElements.get("ha-camera-stream")) {
+      try {
+        const helpers = await window.loadCardHelpers?.();
+        helpers?.createCardElement({ type: "picture-entity", entity: this._map.camera, camera_view: "live" });
+        await Promise.race([customElements.whenDefined("ha-camera-stream"), new Promise((r) => setTimeout(r, 5000))]);
+      } catch (e) { /* falls back to the dialog */ }
+    }
+    if (!customElements.get("ha-camera-stream")) return null;
+    const el = document.createElement("ha-camera-stream");
+    el.hass = this._hass;
+    el.stateObj = this._st("camera");
+    el.muted = true;
+    el.controls = false;
+    return el;
+  }
+
+  async _startLive() {
+    if (this._live) return;
+    this._live = true;
+    this._renderPicture();
+    const el = await this._streamElement();
+    if (!this._live) return;
+    if (!el) {
+      this._live = false;
+      this._renderPicture();
+      this._fire("hass-more-info", { entityId: this._map.camera });
+      return;
+    }
+    this._stream = el;
+    this._liveTimer = setTimeout(() => this._stopLive(), LIVE_MAX_MS);
+    this._picMode = null;
+    this._renderPicture();
+  }
+
+  _stopLive() {
+    if (!this._live) return;
+    this._live = false;
+    clearTimeout(this._liveTimer);
+    this._stream?.remove();
+    this._stream = null;
+    this._picAt = Date.now();
+    this._picMode = null;
+    if (this.shadowRoot && this._hass) this._renderPicture();
+  }
+
+
+
+  // ── building blocks ────────────────────────────────────────
+  _tile(role, label, value, warn) {
+    if (!this._map[role]) return "";
+    return `<button class="tile ${warn ? "warn" : ""}" data-info="${role}">
+      <span class="tlabel">${esc(label)}</span><span class="tvalue">${esc(value)}</span></button>`;
+  }
+
+  _action(role, label, primary) {
+    if (!this._map[role]) return "";
+    // A button's state is the time it was last pressed ("unknown" if never): only "unavailable" disables it.
+    const usable = this._online && this._st(role)?.state !== "unavailable";
+    return `<button class="action ${primary ? "primary" : ""}" data-press="${role}" ${usable ? "" : "disabled"}>${esc(label)}</button>`;
+  }
+
+  _row(role, kind) {
+    const s = this._st(role);
+    if (!s) return "";
+    const label = esc(this._name(role));
+    const dis = this._ok(role) ? "" : "disabled";
+    let control = "";
+    if (kind === "toggle") {
+      const on = s.state === "on";
+      control = `<button class="switch ${on ? "on" : ""}" role="switch" aria-checked="${on}" aria-label="${label}" data-toggle="${role}" ${dis}><span></span></button>`;
+    } else if (kind === "select") {
+      const opts = s.attributes?.options || [];
+      control = `<select data-select="${role}" aria-label="${label}" ${dis}>${opts
+        .map((o) => `<option value="${esc(o)}" ${s.state === o ? "selected" : ""}>${esc(this._fmt(role, o))}</option>`)
+        .join("")}</select>`;
+    } else if (kind === "number") {
+      const a = s.attributes || {};
+      control = `<input type="range" data-number="${role}" aria-label="${label}" min="${a.min ?? 0}" max="${a.max ?? 100}" step="${a.step ?? 1}" value="${esc(parseFloat(s.state) || 0)}" ${dis}>
+        <span class="rvalue">${esc(this._fmt(role))}</span>`;
+    } else if (kind === "time") {
+      control = `<input type="time" data-time="${role}" aria-label="${label}" value="${esc(BAD.has(s.state) ? "" : s.state.slice(0, 5))}" ${dis}>`;
+    }
+    return `<div class="row"><span class="rlabel">${label}</span>${control}</div>`;
+  }
+
+  _render() {
+    if (!this.shadowRoot) {
+      this.attachShadow({ mode: "open" });
+      this.shadowRoot.addEventListener("click", (ev) => this._onClick(ev));
+      this.shadowRoot.addEventListener("change", (ev) => this._onChange(ev));
+    }
+    if (!this._hass || !this._config) return;
+    const t = this._t;
+    if (!this._deviceId) {
+      this._stopLive();
+      this._skeleton = false;
+      this.shadowRoot.innerHTML = `<style>${STYLE}</style><ha-card><div class="empty">${esc(t.noDevice)}</div></ha-card>`;
+      return;
+    }
+    const device = this._hass.devices?.[this._deviceId];
+    const name = this._config.name || device?.name_by_user || device?.name || "Luma";
+    const activity = this._st("activity");
+    this._online = !!activity && activity.state !== "unavailable";
+    const busy = this._online && BUSY.has(activity.state);
+
+    // Title and last cleaning.
+    const last = this._st("lastClean");
+    const sub = !this._online ? t.offline : last && !BAD.has(last.state) ? t.lastClean.replace("{t}", this._relative(last.state)) : t.never;
+    const sleepOn = this._on("sleep");
+    const head = `
+      <div class="head">
+        <div class="titles"><div class="name">${esc(name)}</div><div class="sub" data-info="lastClean">${esc(sub)}</div></div>
+        ${this._map.sleep ? `<button class="iconbtn ${sleepOn ? "on" : ""}" data-toggle="sleep" aria-pressed="${sleepOn}" aria-label="${esc(t.sleep)}" title="${esc(t.sleep)}" ${this._ok("sleep") ? "" : "disabled"}><ha-icon icon="mdi:weather-night"></ha-icon></button>` : ""}
+      </div>`;
+
+    // Problems.
+    const alerts = PROBLEMS.filter((r) => this._on(r)).map((r) => `<button class="alert" data-info="${r}"><ha-icon icon="mdi:alert-circle-outline"></ha-icon>${esc(this._name(r))}</button>`);
+    if (this._on("autoPaused")) alerts.push(`<button class="alert info" data-info="autoPaused"><ha-icon icon="mdi:pause-circle-outline"></ha-icon>${esc(this._name("autoPaused"))}</button>`);
+
+    // Tiles.
+    const binValue = this._on("binMissing") ? t.missing : this._on("binFull") ? t.full : t.ok;
+    let filterValue = "–";
+    let filterWarn = false;
+    const f = this._st("filter");
+    if (f && !BAD.has(f.state)) {
+      const days = Math.ceil((new Date(f.state).getTime() - Date.now()) / 86400000);
+      filterValue = days < 0 ? t.due : days === 0 ? t.today : t.inDays.replace("{n}", days);
+      filterWarn = days <= 7;
+    }
+    const tiles = `
+      <div class="tiles">
+        ${this._tile("lowLitter", t.litter, this._on("lowLitter") ? t.low : t.ok, this._on("lowLitter"))}
+        ${this._tile(this._map.binMissing ? "binMissing" : "binFull", t.wasteBin, binValue, binValue !== t.ok)}
+        ${this._tile("filter", t.filter, filterValue, filterWarn)}
+      </div>`;
+
+    const actions = busy
+      ? `<div class="actions">${this._action("cancel", t.doCancel, true)}</div>`
+      : `<div class="actions">${this._action("clean", t.doClean, true)}${this._action("level", t.doLevel)}${this._action("empty", t.doEmpty)}</div>`;
+
+    const tabs = Object.keys(TABS).filter((id) => TABS[id].some(([role]) => this._map[role]));
+    if (!tabs.includes(this._tab)) this._tab = tabs[0];
+    const tabBar = `<div class="tabs" role="tablist">${tabs
+      .map((id) => `<button role="tab" aria-selected="${id === this._tab}" class="${id === this._tab ? "sel" : ""}" data-tab="${id}">${esc(t[id])}</button>`)
+      .join("")}</div>`;
+    const rows = (TABS[this._tab] || [])
+      .filter(([role, , cond]) => this._map[role] && (!cond || cond(this)))
+      .map(([role, kind]) => this._row(role, kind))
+      .join("");
+
+    // The card's frame is built once: the picture area keeps its media.
+    if (!this._skeleton) {
+      this.shadowRoot.innerHTML = `
+        <style>${STYLE}</style>
+        <ha-card>
+          <div class="pic"><div class="noimg"></div><div class="media"></div><div class="overlay"></div></div>
+          <div class="body"></div>
+        </ha-card>`;
+      this._skeleton = true;
+      this._picMode = null;
+    }
+    this.shadowRoot.querySelector(".body").innerHTML = `
+      ${head}
+      ${alerts.join("")}
+      ${tiles}
+      ${actions}
+      ${tabBar}
+      <div class="rows">${rows}</div>`;
+    this._renderPicture();
+  }
+
+  // The picture area: the media (still picture or live view) is only rebuilt
+  // when it changes, so a state change does not restart the live view.
+  _renderPicture() {
+    const pic = this.shadowRoot?.querySelector(".pic");
+    if (!pic || !this._map) return;
+    const t = this._t;
+    const activity = this._st("activity");
+    const busy = this._online && BUSY.has(activity?.state);
+    const camOff = this._map.cameraOn && this._ok("cameraOn") && !this._on("cameraOn");
+    if (camOff || !this._online) this._stopLive();
+    const url = camOff ? null : this._pictureUrl();
+    const mode = this._live ? (this._stream ? "live" : "loading") : url ? `img:${url}` : "none";
+
+    pic.querySelector(".noimg").innerHTML = `<ha-icon icon="${camOff ? "mdi:cctv-off" : "mdi:cctv"}"></ha-icon><span>${esc(camOff ? t.cameraOff : t.noPicture)}</span>`;
+    if (mode !== this._picMode) {
+      this._picMode = mode;
+      const media = pic.querySelector(".media");
+      if (mode === "live") {
+        if (this._stream.parentNode !== media) { media.replaceChildren(this._stream); }
+      } else if (mode.startsWith("img:")) {
+        const img = document.createElement("img");
+        img.alt = "";
+        img.src = url;
+        img.addEventListener("error", () => img.remove(), { once: true });
+        media.replaceChildren(img);
+      } else if (mode === "none") {
+        media.replaceChildren();
+      }
+    }
+
+    const dot = !this._online ? "off" : busy ? "busy" : activity.state === "paused" ? "warn" : "ok";
+    const state = this._online ? this._fmt("activity") : t.offline;
+    const canLive = this._map.camera && !this._config.image && this._ok("camera") && !camOff && this._online;
+    pic.querySelector(".overlay").innerHTML = `
+      <button class="chip state" data-info="activity"><span class="dot ${dot}"></span>${esc(state)}</button>
+      ${this._on("catInside") ? `<span class="chip cat"><ha-icon icon="mdi:cat"></ha-icon>${esc(t.catInside)}</span>` : ""}
+      ${canLive ? `<button class="chip live ${this._live ? "on" : ""}" data-live="1" aria-pressed="${!!this._live}">
+        <ha-icon icon="${this._live ? "mdi:stop" : "mdi:play"}"></ha-icon>${esc(this._live ? t.stop : t.live)}</button>` : ""}
+      ${this._live && !this._stream ? `<span class="chip loading"><ha-circular-progress indeterminate size="tiny"></ha-circular-progress></span>` : ""}`;
+  }
+
+  _fire(type, detail) { this.dispatchEvent(new CustomEvent(type, { bubbles: true, composed: true, detail })); }
+
+  async _call(domain, service, data) {
+    try { await this._hass.callService(domain, service, data); }
+    catch (err) { this._fire("hass-notification", { message: `${this._t.failed}: ${err?.message || err}` }); }
+  }
+
+  _onClick(ev) {
+    const el = ev.target.closest("[data-tab],[data-press],[data-toggle],[data-info],[data-live]");
+    if (!el || el.disabled) return;
+    const d = el.dataset;
+    if (d.live) { if (this._live) this._stopLive(); else this._startLive(); return; }
+    if (d.tab) { this._tab = d.tab; this._render(); return; }
+    if (d.press) {
+      if (d.press === "empty" && !window.confirm(this._t.confirmEmpty)) return;
+      this._call("button", "press", { entity_id: this._map[d.press] });
+    } else if (d.toggle) {
+      this._call("switch", this._on(d.toggle) ? "turn_off" : "turn_on", { entity_id: this._map[d.toggle] });
+    } else if (d.info && this._map[d.info]) {
+      this._fire("hass-more-info", { entityId: this._map[d.info] });
+    }
+  }
+
+  _onChange(ev) {
+    const el = ev.target;
+    const d = el?.dataset || {};
+    if (d.select && this._map[d.select]) {
+      this._call("select", "select_option", { entity_id: this._map[d.select], option: el.value });
+    } else if (d.number && this._map[d.number]) {
+      this._call("number", "set_value", { entity_id: this._map[d.number], value: Number(el.value) });
+    } else if (d.time && this._map[d.time] && el.value) {
+      this._call("time", "set_value", { entity_id: this._map[d.time], time: `${el.value.slice(0, 5)}:00` });
+    }
+  }
+}
+
+const STYLE = `
+  ha-card { overflow: hidden; }
+  .empty { padding: 16px; color: var(--secondary-text-color); }
+  button { font: inherit; color: inherit; cursor: pointer; border: none; background: none; padding: 0; }
+  button:disabled, select:disabled, input:disabled { opacity: 0.45; cursor: default; }
+  .pic { position: relative; aspect-ratio: 16 / 9; background: #2a2f36; }
+  .media { position: absolute; inset: 0; z-index: 1; }
+  .media:empty { display: none; }
+  .media img, .media ha-camera-stream { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+  .overlay { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+  .overlay > * { pointer-events: auto; }
+  .noimg { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+    color: #b7bec8; font-size: 0.9em; --mdc-icon-size: 40px; }
+  .chip { position: absolute; z-index: 2; display: flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 14px;
+    background: rgba(0, 0, 0, 0.6); color: #fff; font-size: 0.8em; --mdc-icon-size: 16px; }
+  .chip.state { left: 12px; top: 12px; }
+  .chip.cat { left: 12px; top: 44px; }
+  .chip.live { right: 12px; top: 12px; font-weight: 500; }
+  .chip.live.on { background: var(--error-color, #db4437); }
+  .chip.loading { right: 12px; bottom: 10px; padding: 4px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  .dot.ok { background: var(--success-color, #43a047); }
+  .dot.busy { background: var(--info-color, #039be5); }
+  .dot.warn { background: var(--warning-color, #ffa600); }
+  .dot.off { background: var(--disabled-color, #9e9e9e); }
+  .body { padding: 14px 16px 12px; display: flex; flex-direction: column; gap: 12px; }
+  .head { display: flex; align-items: center; gap: 12px; }
+  .titles { flex: 1; min-width: 0; }
+  .name { font-size: 1.25em; font-weight: 500; }
+  .sub { color: var(--secondary-text-color); font-size: 0.9em; cursor: pointer; }
+  .iconbtn { width: 44px; height: 44px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+    background: var(--secondary-background-color); color: var(--secondary-text-color); }
+  .iconbtn.on { color: var(--primary-color); }
+  .alert { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; text-align: left;
+    color: var(--error-color, #db4437); background: rgba(219, 68, 55, 0.1); --mdc-icon-size: 20px; }
+  .alert.info { color: var(--primary-text-color); background: var(--secondary-background-color); }
+  .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .tile { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; border-radius: 10px;
+    background: var(--secondary-background-color); text-align: left; }
+  .tlabel { font-size: 0.75em; color: var(--secondary-text-color); }
+  .tvalue { font-weight: 500; color: var(--success-color, #2e7d32); }
+  .tile.warn .tvalue { color: var(--warning-color, #e65100); }
+  .actions { display: flex; gap: 8px; }
+  .action { flex: 1; min-height: 44px; border-radius: 22px; border: 1px solid var(--primary-color); color: var(--primary-color); font-weight: 500; }
+  .action.primary { background: var(--primary-color); color: var(--text-primary-color, #fff); }
+  .tabs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; padding: 4px; border-radius: 12px;
+    background: var(--secondary-background-color); }
+  .tabs button { min-height: 40px; border-radius: 9px; font-size: 0.85em; font-weight: 500; color: var(--secondary-text-color); }
+  .tabs button.sel { background: var(--card-background-color, #fff); color: var(--primary-text-color); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15); }
+  .rows { display: flex; flex-direction: column; }
+  .row { display: flex; align-items: center; gap: 12px; min-height: 46px; border-bottom: 1px solid var(--divider-color); }
+  .row:last-child { border-bottom: none; }
+  .rlabel { flex: 1; min-width: 0; font-size: 0.95em; }
+  .switch { width: 40px; height: 24px; border-radius: 12px; position: relative; flex: none; background: var(--disabled-color, #bdbdbd); }
+  .switch span { position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: left 0.15s; }
+  .switch.on { background: var(--primary-color); }
+  .switch.on span { left: 19px; }
+  select, input[type="time"] { font: inherit; font-size: 0.9em; color: var(--primary-text-color); background: var(--secondary-background-color);
+    border: none; border-radius: 8px; padding: 6px 8px; max-width: 55%; }
+  input[type="range"] { flex: 0 1 40%; accent-color: var(--primary-color); }
+  .rvalue { min-width: 3.5em; text-align: right; color: var(--secondary-text-color); font-size: 0.9em; }
+`;
+
+class PetlibroMqttLumaCardEditor extends HTMLElement {
+  setConfig(config) { this._config = { ...(config || {}) }; this._render(); }
+  set hass(hass) { this._hass = hass; this._render(); }
+
+  _render() {
+    if (!this._hass || !this._config) return;
+    const t = TEXT[String(this._hass.locale?.language || "en").slice(0, 2)] || TEXT.en;
+    const created = !this._form;
+    if (created) {
+      this._form = document.createElement("ha-form");
+      this._form.computeLabel = (s) => ({ device_id: t.cfgDevice, name: t.cfgName, image: t.cfgImage }[s.name]);
+      this._form.addEventListener("value-changed", (ev) => {
+        const config = { ...this._config, ...ev.detail.value };
+        for (const key of ["device_id", "name", "image"]) if (!config[key]) delete config[key];
+        this._config = config;
+        this.dispatchEvent(new CustomEvent("config-changed", { detail: { config }, bubbles: true, composed: true }));
+      });
+    }
+    // hass before the first render: the device selector needs it right away.
+    this._form.hass = this._hass;
+    this._form.data = this._config;
+    this._form.schema = [
+      { name: "device_id", selector: { device: { filter: { integration: DOMAIN } } } },
+      { name: "name", selector: { text: {} } },
+      { name: "image", selector: { text: {} } },
+    ];
+    if (created) this.appendChild(this._form);
+  }
+}
+
+if (!customElements.get(CARD_TAG)) {
+  customElements.define(CARD_TAG, PetlibroMqttLumaCard);
+  customElements.define(`${CARD_TAG}-editor`, PetlibroMqttLumaCardEditor);
+  window.customCards = window.customCards || [];
+  window.customCards.push({
+    type: CARD_TAG,
+    name: "PETLIBRO Luma (MQTT)",
+    description: "PETLIBRO Luma litter box: camera picture, status, actions and settings",
+    preview: true,
+  });
+  console.info(`%c PETLIBRO-MQTT-LUMA-CARD %c ${CARD_VERSION} `, "background:#0277bd;color:#fff", "");
+}

@@ -93,6 +93,22 @@ Set the device's IP address in the options. The camera works once the
 device has restarted after installing the integration (it reports its camera
 ID only when it starts). The live view runs only while someone watches it.
 
+## Dashboard card
+
+The integration brings its own card for the Luma; no extra download and no
+dashboard resource needed. Edit a dashboard → *Add card* → *PETLIBRO Luma
+(MQTT)*, or in YAML:
+
+```yaml
+type: custom:petlibro-mqtt-luma-card
+device_id: <the Luma's device>   # optional with only one Luma
+```
+
+It shows the camera picture (refreshed every minute, *Live* opens the live
+view), the state, problems, litter, waste bin and filter, the actions, and
+the settings in tabs. `image:` shows a picture of your choice instead of
+the camera, `name:` overrides the device name.
+
 ## Pets
 
 Pets bound to the device in the PETLIBRO app get their own devices under a

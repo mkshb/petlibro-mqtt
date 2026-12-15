@@ -12,6 +12,7 @@ from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceEntry
 
+from .card import async_setup_cards
 from .const import CONF_CLOUD_RELAY, CONF_MODEL, CONF_SERIAL, DOMAIN
 from .coordinator import PetlibroCoordinator
 from .hub import async_get_hub
@@ -36,6 +37,7 @@ PETS_PLATFORMS: list[Platform] = [Platform.SENSOR]
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up one device, or the Pets entry."""
+    await async_setup_cards(hass)
     hub = async_get_hub(hass)
     if is_pets_entry(entry):
         entry.runtime_data = hub

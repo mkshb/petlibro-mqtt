@@ -1,8 +1,15 @@
 # Changelog
 
+## 0.1.0b2 (beta)
+
+- Dashboard card for the Luma, shipped with the integration (no extra
+  download, no dashboard resource): camera picture with a live view on tap,
+  state, problems, litter, waste bin and filter, the actions, and all
+  settings in tabs.
+
 ## 0.1.0b1 (beta)
 
-First public beta. Device: PETLIBRO Luma smart litter box (PLLB001). See
+First beta. Device: PETLIBRO Luma smart litter box (PLLB001). See
 [Known limitations](README.md#known-limitations) for what is not confirmed
 yet.
 
