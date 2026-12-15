@@ -205,7 +205,7 @@ image: /local/einstein.jpg            # optional
   <img src="docs/images/visits-player.jpg" alt="A visit played in the card, with the cat, weight, findings, grams left and the drum before and after" width="340">
 </p>
 
-<sub>Screenshots with sample values; the videos show the stuffed toy used for testing before the cats moved in.</sub>
+<sub>Screenshots with sample values and blurred camera pictures.</sub>
 
 *Add card* → *PETLIBRO visits (MQTT)*. Shows the recorded visits of all
 devices (or the one chosen under *Device*) as thumbnails by day, with filters
