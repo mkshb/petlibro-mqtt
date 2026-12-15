@@ -174,7 +174,10 @@ Labels follow the language of your user profile.
 
 ### Pet card
 
-<img src="docs/images/pet-card.png" alt="Two pet cards: photo, today's visits, urinations and defecations, weight, visits over 7 days and weight over 30 days" width="680">
+<p>
+  <img src="docs/images/pet-card.png" alt="The pet card in the light theme: photo, today's visits, urinations and defecations, weight, visits over 7 days and weight over 30 days" width="340">
+  <img src="docs/images/pet-card-dark.png" alt="The pet card of a second cat in the dark theme" width="340">
+</p>
 
 *Add card* → *PETLIBRO pet (MQTT)* → choose the pet. One card per pet:
 picture, last visit, today's visits, urinations and defecations, weight
@@ -202,8 +205,12 @@ image: /local/einstein.jpg            # optional
 ### Visits card
 
 <p>
-  <img src="docs/images/visits-card.jpg" alt="The visits card: thumbnails of today's visits with the cat, the findings and the duration" width="340">
+  <img src="docs/images/visits-card.jpg" alt="The visits card in the light theme: thumbnails of today's visits with the cat, the findings and the duration" width="340">
+  <img src="docs/images/visits-card-dark.jpg" alt="The visits card in the dark theme" width="340">
+</p>
+<p>
   <img src="docs/images/visits-player.jpg" alt="A visit played in the card, with the cat, weight, findings, grams left and the drum before and after" width="340">
+  <img src="docs/images/visits-player-dark.jpg" alt="The same in the dark theme" width="340">
 </p>
 
 <sub>Screenshots with sample values and blurred camera pictures.</sub>
