@@ -22,6 +22,34 @@ def keyframe_to_jpeg(data: bytes) -> bytes:
     raise ValueError("The key frame holds no picture")
 
 
+def keyframe_crop_jpeg(
+    data: bytes, box: tuple[int, int, int, int], size: int = 320
+) -> bytes:
+    """A square JPEG of `box` (x1, y1, x2, y2 in frame pixels) with a margin.
+
+    For the pet portrait: the box comes from the device's AI detection.
+    """
+    import av  # noqa: PLC0415
+
+    with av.open(io.BytesIO(data), format="h264") as container:
+        for frame in container.decode(video=0):
+            image = frame.to_image()
+            break
+        else:
+            raise ValueError("The key frame holds no picture")
+    x1, y1, x2, y2 = box
+    side = max(x2 - x1, y2 - y1) * 1.3
+    cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
+    side = min(side, image.width, image.height)
+    left = min(max(cx - side / 2, 0), image.width - side)
+    top = min(max(cy - side / 2, 0), image.height - side)
+    crop = image.crop((int(left), int(top), int(left + side), int(top + side)))
+    crop = crop.resize((size, size))
+    buffer = io.BytesIO()
+    crop.save(buffer, format="JPEG", quality=85)
+    return buffer.getvalue()
+
+
 def first_frame_jpeg(video: Path) -> bytes:
     """The first picture of a video file as JPEG."""
     import av  # noqa: PLC0415

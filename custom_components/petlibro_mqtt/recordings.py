@@ -4,6 +4,7 @@
                                        /<HHMMSS>.jpg   its thumbnail
                                        /<HHMMSS>.after.jpg   the drum after
                                        /<HHMMSS>.before.jpg  and before
+                                       /<HHMMSS>.pet.jpg     the cat
                                        /<HHMMSS>.json  start, duration, ...
 
 Day and time are local time. Everything here does file I/O: call it in the
@@ -37,6 +38,7 @@ MIME_TYPES = {
     "jpg": "image/jpeg",
     "after.jpg": "image/jpeg",
     "before.jpg": "image/jpeg",
+    "pet.jpg": "image/jpeg",
 }
 EXTENSIONS = (*MIME_TYPES, "json")
 PART_SUFFIX = ".part.ts"

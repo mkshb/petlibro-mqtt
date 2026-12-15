@@ -23,6 +23,11 @@
   picture so the card keeps its height.
 - Unloading a device no longer waits about 35 seconds while the live view
   is open.
+- Pet card: one card per pet with picture, today's visits, urinations and
+  defecations, weight with trend and grams left, visits over 7
+  days, weight over 30 days and the last visit to play. The picture comes
+  from an entity, Media, a URL, or the cat cut out of its last recorded
+  visit.
 - A 90-second explainer video of the network setup, linked from the README
   and the network guide (source and render script in `tools/explainer/`).
 - Odor control: the switch for keeping the odor control running after

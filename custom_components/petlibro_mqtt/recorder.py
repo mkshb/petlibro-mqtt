@@ -45,7 +45,12 @@ from .const import (
 )
 from .kalay.assembler import VideoFrame
 from .kalay.mpegts import MpegTsMuxer
-from .media import first_frame_jpeg, keyframe_to_jpeg, remux_to_mp4
+from .media import (
+    first_frame_jpeg,
+    keyframe_crop_jpeg,
+    keyframe_to_jpeg,
+    remux_to_mp4,
+)
 from .protocol import Message
 from .protocol.visits import scale_samples
 from .recordings import Clip, ClipStore, default_root, write_meta
@@ -162,6 +167,9 @@ class _Recording:
     # left (last key frame of the clip).
     before: bytes | None = None
     after: bytes | None = None
+    # The cat: the key frame at the surest AI detection and its box.
+    portrait: tuple[bytes, tuple[int, int, int, int]] | None = None
+    portrait_score: float = 0.0
     # When the visit itself started and ended (ms), for the waste.
     visit_start: int | None = None
     visit_end: int | None = None
@@ -552,6 +560,7 @@ class Recorder:
                     "jpg": recording.thumbnail,
                     "before.jpg": recording.before,
                     "after.jpg": recording.after,
+                    "pet.jpg": recording.portrait,
                 },
                 meta,
             )
@@ -602,6 +611,29 @@ class Recorder:
         if self._last_finished and self._last_finished.clip.key == clip.key:
             self._last_finished.clip = updated
         self._notify()
+
+    @staticmethod
+    def _take_portrait(recording: _Recording, result: dict[str, Any]) -> None:
+        """Keep the latest key frame when the AI is surest it sees a cat.
+
+        The detection arrives a moment after its picture; the key frame of
+        that moment is at most a second older.
+        """
+        box = result.get("coordinate")
+        score = _number(result.get("detScore")) or 0.0
+        if (
+            result.get("type") != "cat"
+            or recording.after is None
+            or score <= recording.portrait_score
+            or not isinstance(box, list)
+            or len(box) != 4
+            or not all(isinstance(v, int) for v in box)
+            or box[2] <= box[0]
+            or box[3] <= box[1]
+        ):
+            return
+        recording.portrait = (recording.after, (box[0], box[1], box[2], box[3]))
+        recording.portrait_score = score
 
     def _recent(self) -> _Finished | None:
         """The last finished clip, if it ended less than LATE_PET ago."""
@@ -659,6 +691,7 @@ class Recorder:
                 weight = _number(result.get("obsWeight"))
                 if weight and weight > (recording.weight_ai or 0):
                     recording.weight_ai = weight
+                self._take_portrait(recording, result)
         elif message.cmd == "DEVICE_WEIGHT_EVENT":
             since = int(recording.start.timestamp() * 1000)
             recording.weight_scale.extend(
@@ -770,7 +803,7 @@ def _finish_files(
     day: str,
     stem: str,
     frames: int,
-    pictures: dict[str, bytes | None],
+    pictures: dict[str, bytes | tuple[bytes, tuple[int, int, int, int]] | None],
     meta: dict[str, Any],
 ) -> Clip | None:
     """Turn the MPEG-TS into MP4, write the pictures and JSON.
@@ -790,8 +823,12 @@ def _finish_files(
     finally:
         part.unlink(missing_ok=True)
     for ext, keyframe in pictures.items():
-        if keyframe is not None and (picture := store.path(day, stem, ext)):
-            with contextlib.suppress(ValueError):
+        if keyframe is None or (picture := store.path(day, stem, ext)) is None:
+            continue
+        with contextlib.suppress(ValueError):
+            if isinstance(keyframe, tuple):
+                picture.write_bytes(keyframe_crop_jpeg(*keyframe))
+            else:
                 picture.write_bytes(keyframe_to_jpeg(keyframe))
     meta["duration"] = round(duration, 1)
     write_meta(info, meta)

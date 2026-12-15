@@ -27,7 +27,7 @@ from .recordings import MIME_TYPES, Clip, split_name
 
 URL_BASE = f"/api/{DOMAIN}/recordings"
 SIGN_FOR = timedelta(hours=12)
-PICTURES = ("jpg", "before.jpg", "after.jpg")
+PICTURES = ("jpg", "before.jpg", "after.jpg", "pet.jpg")
 _REGISTERED = f"{DOMAIN}_recordings_api"
 
 
@@ -95,6 +95,7 @@ def clip_json(
         "thumbnail": picture("jpg"),
         "before": picture("before.jpg"),
         "after": picture("after.jpg"),
+        "portrait": picture("pet.jpg"),
     }
 
 

@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 from unittest.mock import patch
 
+from PIL import Image
 import pytest
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
@@ -229,7 +230,10 @@ async def test_visit_with_lead_in(
             {
                 "cmd": "AI_DETECTION_EVENTS",
                 "msgId": "d1",
-                "results": [{"type": "urination", "petId": 7}],
+                "results": [
+                    {"type": "urination", "petId": 7},
+                    {"type": "cat", "detScore": 91, "coordinate": [8, 4, 40, 40]},
+                ],
             }
         ),
     )
@@ -279,7 +283,7 @@ async def test_visit_with_lead_in(
     assert meta["trigger"] == "visit"
     assert 2.5 <= meta["lead_in"] <= 4
     assert 7 <= meta["duration"] <= 9.5
-    assert meta["detections"] == ["urination"]
+    assert meta["detections"] == ["cat", "urination"]
     assert meta["pets"] == [{"id": 7, "name": "7"}]
     # The scale's values during the clip, net of the tare: their median.
     assert meta["weight"] == 4045
@@ -290,15 +294,19 @@ async def test_visit_with_lead_in(
         "jpg",
         "json",
         "mp4",
+        "pet.jpg",
     ]
     assert (folder / f"{clip.stem}.after.jpg").read_bytes()[:2] == b"\xff\xd8"
+    # The cat, cut out where the AI saw it: square.
+    with Image.open(folder / f"{clip.stem}.pet.jpg") as portrait:
+        assert portrait.size == (320, 320)
     assert (folder / f"{clip.stem}.jpg").read_bytes()[:2] == b"\xff\xd8"
     with av.open(str(folder / f"{clip.stem}.mp4")) as video:
         assert video.streams.video[0].codec_context.name == "h264"
         assert video.format.name.startswith("mov,mp4")
     state = hass.states.get(LAST)
     assert state.state != STATE_UNKNOWN
-    assert state.attributes["detections"] == ["urination"]
+    assert state.attributes["detections"] == ["cat", "urination"]
 
 
 async def test_camera_ai_starts_a_visit(

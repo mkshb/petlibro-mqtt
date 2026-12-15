@@ -60,8 +60,8 @@ async def test_card_added_to_frontend(hass: HomeAssistant) -> None:
     ) as add_extra_js_url:
         await card.async_setup_cards(hass)
     urls = [call.args[1] for call in add_extra_js_url.call_args_list]
-    assert len(urls) == 2
-    for name, url in zip(("luma", "visits"), urls, strict=True):
+    assert len(urls) == 3
+    for name, url in zip(("luma", "visits", "pet"), urls, strict=True):
         assert re.fullmatch(
             rf"/{DOMAIN}/frontend/petlibro-mqtt-{name}-card\.js\?v=[0-9a-f]{{12}}",
             url,
