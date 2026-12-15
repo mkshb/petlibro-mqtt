@@ -191,6 +191,7 @@ last recorded visit (where the device's AI saw it), else an icon.
 ```yaml
 type: custom:petlibro-mqtt-pet-card
 device_id: <the pet's device ID>
+name: Luna                             # optional: instead of the pet's name
 media:                                 # optional: a picture from Media
   media_content_id: media-source://media_source/local/einstein.jpg
   media_content_type: image/jpeg

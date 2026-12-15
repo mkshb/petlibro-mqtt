@@ -15,7 +15,7 @@ const PET_TEXT = {
     visits7: "Visits, last 7 days", weight30: "Weight, last 30 days", noHistory: "Collecting history …",
     noPet: "No pet found. Pets appear once the device knows them (cloud relay on once).",
     play: "Play the last visit", trendUp: "heavier than the 7-day average", trendDown: "lighter than the 7-day average",
-    cfgPet: "Pet", cfgMedia: "Picture from Media (optional)", cfgImageEntity: "Picture from an entity (optional, e.g. image.…_avatar)", cfgImage: "Picture URL (optional)",
+    cfgPet: "Pet", cfgName: "Name (optional)", cfgMedia: "Picture from Media (optional)", cfgImageEntity: "Picture from an entity (optional, e.g. image.…_avatar)", cfgImage: "Picture URL (optional)",
   },
   de: {
     visits: "Besuche", urine: "Urin", stool: "Kot", today: "Heute",
@@ -24,7 +24,7 @@ const PET_TEXT = {
     visits7: "Besuche, letzte 7 Tage", weight30: "Gewicht, letzte 30 Tage", noHistory: "Verlauf wird gesammelt …",
     noPet: "Kein Haustier gefunden. Haustiere erscheinen, sobald das Gerät sie kennt (Cloud-Brücke einmal an).",
     play: "Letzten Besuch abspielen", trendUp: "schwerer als im 7-Tage-Mittel", trendDown: "leichter als im 7-Tage-Mittel",
-    cfgPet: "Haustier", cfgMedia: "Bild aus Medien (optional)", cfgImageEntity: "Bild aus einer Entität (optional, z. B. image.…_avatar)", cfgImage: "Bild-URL (optional)",
+    cfgPet: "Haustier", cfgName: "Name (optional)", cfgMedia: "Bild aus Medien (optional)", cfgImageEntity: "Bild aus einer Entität (optional, z. B. image.…_avatar)", cfgImage: "Bild-URL (optional)",
   },
 };
 
@@ -363,10 +363,10 @@ class PetlibroMqttPetCardEditor extends HTMLElement {
     const created = !this._form;
     if (created) {
       this._form = document.createElement("ha-form");
-      this._form.computeLabel = (s) => ({ device_id: t.cfgPet, media: t.cfgMedia, image_entity: t.cfgImageEntity, image: t.cfgImage }[s.name]);
+      this._form.computeLabel = (s) => ({ device_id: t.cfgPet, name: t.cfgName, media: t.cfgMedia, image_entity: t.cfgImageEntity, image: t.cfgImage }[s.name]);
       this._form.addEventListener("value-changed", (ev) => {
         const config = { ...this._config, ...ev.detail.value };
-        for (const key of ["device_id", "media", "image_entity", "image"]) if (!config[key] || (key === "media" && !config.media.media_content_id)) delete config[key];
+        for (const key of ["device_id", "name", "media", "image_entity", "image"]) if (!config[key] || (key === "media" && !config.media.media_content_id)) delete config[key];
         this._config = config;
         this.dispatchEvent(new CustomEvent("config-changed", { detail: { config }, bubbles: true, composed: true }));
       });
@@ -375,6 +375,7 @@ class PetlibroMqttPetCardEditor extends HTMLElement {
     this._form.data = this._config;
     this._form.schema = [
       { name: "device_id", selector: { select: { mode: "dropdown", options: petDevices(this._hass).map((p) => ({ value: p.id, label: p.name })) } } },
+      { name: "name", selector: { text: {} } },
       { name: "media", selector: { media: { accept: ["image/*"], image_upload: true } } },
       { name: "image_entity", selector: { entity: { domain: ["image", "camera", "person"] } } },
       { name: "image", selector: { text: {} } },
