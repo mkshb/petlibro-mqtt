@@ -95,19 +95,40 @@ ID only when it starts). The live view runs only while someone watches it.
 
 ## Dashboard card
 
-The integration brings its own card for the Luma; no extra download and no
-dashboard resource needed. Edit a dashboard → *Add card* → *PETLIBRO Luma
-(MQTT)*, or in YAML:
+The integration brings its own card for the Luma: no extra download and no
+dashboard resource needed.
+
+<p>
+  <img src="docs/images/card.png" alt="The Luma card in the light theme: camera picture, state, tiles, actions and settings" width="340">
+  <img src="docs/images/card-dark.png" alt="The Luma card in the dark theme" width="340">
+</p>
+
+**Add it in the dashboard:** edit a dashboard → *Add card* → search for
+*PETLIBRO Luma (MQTT)* → choose the Luma under *Device* (with only one Luma
+it is already selected) → *Save*.
+
+<img src="docs/images/card-editor.png" alt="The card's editor with the device selection" width="400">
+
+| Option | Meaning |
+|---|---|
+| Device | Which Luma. Optional with only one. |
+| Name | Shown instead of the device name. |
+| Picture URL | A picture of your choice instead of the camera picture. |
+
+**Or in YAML:**
 
 ```yaml
 type: custom:petlibro-mqtt-luma-card
-device_id: <the Luma's device>   # optional with only one Luma
+device_id: <the Luma's device ID>   # optional with only one Luma
+name: Litter box                    # optional
+image: /local/luma.jpg              # optional
 ```
 
-It shows the camera picture (refreshed every minute, *Live* opens the live
-view), the state, problems, litter, waste bin and filter, the actions, and
-the settings in tabs. `image:` shows a picture of your choice instead of
-the camera, `name:` overrides the device name.
+The card shows the camera picture (refreshed every minute; *Live* plays the
+live view in the card and stops after five minutes), the state, problems,
+litter, waste bin and filter, the actions, and the settings in tabs. The
+moon opens the sleep mode settings. Labels follow the language of your user
+profile.
 
 ## Pets
 

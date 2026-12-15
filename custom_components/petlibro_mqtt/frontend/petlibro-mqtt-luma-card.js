@@ -264,10 +264,15 @@ class PetlibroMqttLumaCard extends HTMLElement {
     if (!s) return "";
     try { return this._hass.formatEntityState(s, state); } catch (e) { return state ?? s.state; }
   }
-  // The entity's name without the device name in front of it.
+  // The entity's name in the user's language, like the card's own labels: the
+  // integration's translation, else the friendly name (which is in the server's
+  // language) without the device name in front of it.
   _name(role) {
     const s = this._st(role);
     if (!s) return "";
+    const [domain, key] = ROLES[role];
+    const translated = this._hass.localize?.(`component.${DOMAIN}.entity.${domain}.${key}.name`);
+    if (translated) return translated;
     const full = s.attributes?.friendly_name || this._map[role];
     const device = this._hass.devices?.[this._deviceId];
     for (const prefix of [device?.name_by_user, device?.name]) {
