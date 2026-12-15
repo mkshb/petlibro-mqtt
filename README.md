@@ -62,6 +62,10 @@ use the same protocol and can be added (see [Contributing](#contributing)).
 
 ## Setup
 
+**The network part in 90 seconds** (video, no sound):
+
+<a href="docs/video/network-setup.mp4?raw=true"><img src="docs/images/network-setup-video.png" alt="Explainer video: the two router rules, the device login, the local camera and the optional relay" width="480"></a>
+
 1. Set up the router rules ([network setup guide](docs/network-setup.md)).
 2. Get the device's MQTT login: Settings → Devices & services → Add
    integration → *PETLIBRO MQTT (local)* → **Capture the device's login**.
@@ -264,7 +268,7 @@ python3 -m venv .venv
 | `docs/` | network setup, architecture, protocol, camera, cloud API notes, ideas |
 | `docs/examples/` | one sanitized example per message type |
 | `tests/` | pytest suite with sanitized captures in `tests/fixtures/` |
-| `tools/` | capture and analysis helpers |
+| `tools/` | capture and analysis helpers; `explainer/`: source and render script of the video |
 
 ## License
 

@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; background: #0f1720; }
+  svg { display: block; font-family: Roboto, "Liberation Sans", sans-serif; }
+  .label { fill: #e6edf3; font-size: 20px; font-weight: 500; }
+  .small { fill: #9fb0c0; font-size: 15px; }
+  .mono { font-family: "DejaVu Sans Mono", monospace; }
+</style>
+</head>
+<body>
+<svg id="s" width="1280" height="720" viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg"></svg>
+<script>
+// Network setup explainer. Everything is computed from the time t (seconds),
+// so each frame can be rendered on its own.
+const W = 1280, H = 720;
+const C = {
+  bg: "#0f1720", panel: "#17212d", line: "#2b3a4a", text: "#e6edf3", dim: "#9fb0c0",
+  cloud: "#6c7a89", luma: "#d7dde4", router: "#3d7bd9", broker: "#8e6bd9", ha: "#18bcf2",
+  ok: "#3fb950", bad: "#f85149", warn: "#d29922", tls: "#a5b4c3",
+};
+const clamp = (x) => Math.max(0, Math.min(1, x));
+const ease = (x) => { x = clamp(x); return x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2; };
+// Fade in over 0.6 s at a, fade out over 0.6 s at b.
+const vis = (t, a, b = 1e9) => ease((t - a) / 0.6) * (1 - ease((t - b) / 0.6));
+
+const SCENES = [
+  // [start, caption]
+  [0, null],
+  [5, "Out of the box, the Luma talks only to the PETLIBRO cloud.\nHome Assistant never sees its messages."],
+  [14, "The goal: the Luma talks to your own MQTT broker,\nand Home Assistant reads everything there – within a second."],
+  [23, "Rule 1 – block TCP port 8883 for the Luma (reject).\nIt then falls back to plain MQTT on port 1883 by itself."],
+  [33, "Rule 2 – redirect TCP port 1883 from the Luma to your broker\n(destination NAT). Always set both rules together."],
+  [45, "Why not a DNS entry? The Luma also asks fixed public DNS servers.\nA redirect by the Luma's IP address always works."],
+  [53, "The broker needs the Luma's own login. Home Assistant reads it for you:\npoint rule 2 at Home Assistant for a moment, then back at the broker."],
+  [64, "The camera is local too: Home Assistant connects to the Luma\non UDP 32761. No cloud, no account."],
+  [72, "Optional: the built-in relay keeps the PETLIBRO app working.\nThe Luma itself still talks only to your broker."],
+  [81, null],
+];
+const END = 92;
+
+function caption(t) {
+  let text = null, start = 0, end = END;
+  for (let i = 0; i < SCENES.length; i++) {
+    if (t >= SCENES[i][0]) { text = SCENES[i][1]; start = SCENES[i][0]; end = SCENES[i + 1]?.[0] ?? END; }
+  }
+  if (!text) return "";
+  const o = vis(t, start + 0.2, end - 0.6);
+  const lines = text.split("\n");
+  return `<g opacity="${o}">
+    <rect x="80" y="604" width="1120" height="${lines.length * 34 + 26}" rx="14" fill="${C.panel}" stroke="${C.line}"/>
+    ${lines.map((l, i) => `<text x="640" y="${640 + i * 34}" text-anchor="middle" fill="${C.text}" font-size="24">${esc(l)}</text>`).join("")}
+  </g>`;
+}
+const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+
+// ── things ────────────────────────────────────────────────
+function luma(x, y, o = 1) {
+  return `<g opacity="${o}" transform="translate(${x},${y})">
+    <rect x="-62" y="-78" width="124" height="140" rx="30" fill="${C.luma}"/>
+    <circle cx="0" cy="-12" r="38" fill="#2a3440"/>
+    <circle cx="0" cy="-12" r="26" fill="#1c252f"/>
+    <rect x="-40" y="44" width="80" height="8" rx="4" fill="#b8c1cb"/>
+    <text x="0" y="96" text-anchor="middle" class="label">Luma</text>
+  </g>`;
+}
+function box(x, y, w, h, color, title, sub, o = 1, icon = "") {
+  return `<g opacity="${o}" transform="translate(${x},${y})">
+    <rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx="16" fill="${C.panel}" stroke="${color}" stroke-width="3"/>
+    ${icon}
+    <text x="0" y="${h / 2 - (sub ? 34 : 18)}" text-anchor="middle" class="label">${title}</text>
+    ${sub ? `<text x="0" y="${h / 2 - 12}" text-anchor="middle" class="small">${sub}</text>` : ""}
+  </g>`;
+}
+function cloud(x, y, o = 1) {
+  return `<g opacity="${o}" transform="translate(${x},${y})">
+    <path d="M-90,30 a40,40 0 0,1 10,-70 a55,55 0 0,1 100,-10 a42,42 0 0,1 70,40 a32,32 0 0,1 -10,40 z"
+      fill="${C.panel}" stroke="${C.cloud}" stroke-width="3"/>
+    <text x="0" y="8" text-anchor="middle" class="label">PETLIBRO cloud</text>
+    <text x="0" y="62" text-anchor="middle" class="small">internet</text>
+  </g>`;
+}
+const routerIcon = `<g transform="translate(0,-22)"><rect x="-30" y="-14" width="60" height="22" rx="5" fill="none" stroke="${C.router}" stroke-width="3"/>
+  <line x1="-16" y1="-14" x2="-22" y2="-30" stroke="${C.router}" stroke-width="3"/><line x1="16" y1="-14" x2="22" y2="-30" stroke="${C.router}" stroke-width="3"/>
+  <circle cx="-14" cy="-3" r="3" fill="${C.ok}"/><circle cx="-4" cy="-3" r="3" fill="${C.ok}"/></g>`;
+const brokerIcon = `<g transform="translate(0,-24)"><circle r="16" fill="none" stroke="${C.broker}" stroke-width="3"/>
+  <circle r="5" fill="${C.broker}"/><line x1="-30" y1="0" x2="-16" y2="0" stroke="${C.broker}" stroke-width="3"/>
+  <line x1="16" y1="0" x2="30" y2="0" stroke="${C.broker}" stroke-width="3"/></g>`;
+const haIcon = `<g transform="translate(0,-26)"><path d="M-24,6 L0,-18 L24,6 L24,22 L-24,22 Z" fill="none" stroke="${C.ha}" stroke-width="3" stroke-linejoin="round"/>
+  <circle cx="0" cy="6" r="5" fill="${C.ha}"/></g>`;
+
+// ── paths and packets ─────────────────────────────────────
+const P = {
+  direct: "M232,300 C420,240 760,200 960,190",
+  lumaRouter: "M232,318 L500,318",
+  routerCloud: "M620,300 C760,250 860,215 960,195",
+  routerBroker: "M620,340 C720,380 790,440 868,470",
+  routerHa: "M620,300 C800,250 1100,280 1140,412",
+  brokerHa: "M1012,476 L1090,476",
+  camera: "M1120,540 C980,590 420,585 175,415",
+  relay: "M1150,425 C1150,330 1100,260 1060,225",
+};
+function path(d, color, o, dash = "") {
+  return `<path d="${d}" fill="none" stroke="${color}" stroke-width="3" opacity="${o}" ${dash ? `stroke-dasharray="${dash}"` : ""}/>`;
+}
+const measure = document.createElementNS("http://www.w3.org/2000/svg", "path");
+function along(d, f) {
+  measure.setAttribute("d", d);
+  document.getElementById("s").appendChild(measure);
+  const p = measure.getPointAtLength(clamp(f) * measure.getTotalLength());
+  measure.remove();
+  return p;
+}
+// Dots that travel along d; `stopAt` (0..1) makes them stop there (blocked).
+function packets(d, t, color, o, { count = 3, period = 1.6, stopAt = 1, reverse = false } = {}) {
+  if (o <= 0) return "";
+  let out = "";
+  for (let i = 0; i < count; i++) {
+    let f = ((t / period) + i / count) % 1;
+    if (reverse) f = 1 - f;
+    let r = 7, a = o;
+    if (f > stopAt) { r = 7 + (f - stopAt) * 40; a = o * Math.max(0, 1 - (f - stopAt) * 6); f = stopAt; }
+    const p = along(d, f);
+    out += `<circle cx="${p.x}" cy="${p.y}" r="${r}" fill="${color}" opacity="${a}"/>`;
+  }
+  return out;
+}
+function tag(x, y, text, color, o) {
+  const w = text.length * 9 + 24;
+  return `<g opacity="${o}"><rect x="${x - w / 2}" y="${y - 15}" width="${w}" height="30" rx="15" fill="${C.bg}" stroke="${color}" stroke-width="2"/>
+    <text x="${x}" y="${y + 6}" text-anchor="middle" fill="${color}" font-size="16" font-weight="500" class="mono">${text}</text></g>`;
+}
+function cross(x, y, o) {
+  return `<g opacity="${o}" stroke="${C.bad}" stroke-width="7" stroke-linecap="round">
+    <line x1="${x - 16}" y1="${y - 16}" x2="${x + 16}" y2="${y + 16}"/><line x1="${x + 16}" y1="${y - 16}" x2="${x - 16}" y2="${y + 16}"/></g>`;
+}
+// A rule as a router would show it: a small form.
+function ruleCard(x, y, title, rows, color, o, appear) {
+  const h = 50 + rows.length * 30;
+  const shown = Math.floor(clamp(appear) * (rows.length + 0.999));
+  return `<g opacity="${o}" transform="translate(${x},${y})">
+    <rect x="0" y="0" width="400" height="${h}" rx="12" fill="${C.panel}" stroke="${color}" stroke-width="2"/>
+    <text x="18" y="32" fill="${color}" font-size="19" font-weight="500">${title}</text>
+    ${rows.slice(0, shown).map(([k, v], i) => `
+      <text x="18" y="${66 + i * 30}" class="small">${k}</text>
+      <text x="170" y="${66 + i * 30}" fill="${C.text}" font-size="16" class="mono">${v}</text>`).join("")}
+  </g>`;
+}
+
+// ── frame ─────────────────────────────────────────────────
+function render(t) {
+  let g = `<rect width="${W}" height="${H}" fill="${C.bg}"/>`;
+
+  // Title and end card
+  const title = vis(t, 0.3, 4.4);
+  if (title > 0) {
+    g += `<g opacity="${title}">
+      <text x="640" y="300" text-anchor="middle" fill="${C.text}" font-size="52" font-weight="500">PETLIBRO MQTT (local)</text>
+      <text x="640" y="356" text-anchor="middle" fill="${C.dim}" font-size="28">Network setup for the Luma in 90 seconds</text>
+      <text x="640" y="420" text-anchor="middle" fill="${C.dim}" font-size="18">Home Assistant integration · github.com/mkshb/petlibro-mqtt</text>
+    </g>`;
+  }
+  const endO = vis(t, 81.3);
+  if (endO > 0) {
+    const items = [
+      "Give the Luma a fixed IP address",
+      "Rule 1: block TCP 8883 for the Luma (reject)",
+      "Rule 2: redirect TCP 1883 from the Luma to the broker",
+      "Same network as the broker? Add a masquerade rule",
+      "Add the Luma's login to the broker",
+      "Separate VLANs? Allow UDP 32761 from Home Assistant",
+    ];
+    g += `<g opacity="${endO}">
+      <text x="640" y="110" text-anchor="middle" fill="${C.text}" font-size="40" font-weight="500">Checklist</text>
+      ${items.map((it, i) => {
+        const o = vis(t, 81.8 + i * 0.5);
+        return `<g opacity="${o}" transform="translate(300,${170 + i * 58})">
+          <circle cx="16" cy="-8" r="16" fill="${C.ok}"/><path d="M8,-8 l6,6 l11,-12" fill="none" stroke="${C.bg}" stroke-width="4"/>
+          <text x="50" y="0" fill="${C.text}" font-size="24">${it}</text></g>`;
+      }).join("")}
+      <text x="640" y="560" text-anchor="middle" fill="${C.ha}" font-size="22" opacity="${vis(t, 85)}">Recipes for UniFi, OpenWrt, OPNsense/pfSense, MikroTik and iptables:</text>
+      <text x="640" y="596" text-anchor="middle" fill="${C.text}" font-size="22" class="mono" opacity="${vis(t, 85)}">github.com/mkshb/petlibro-mqtt → docs/network-setup.md</text>
+    </g>`;
+  }
+
+  const stage = vis(t, 5, 81);
+  if (stage > 0) {
+    const routerO = vis(t, 23);
+    const brokerO = vis(t, 14);
+    const haO = vis(t, 5);
+    // Scene 1: straight to the cloud
+    const directO = vis(t, 5.5, 23);
+    g += `<g opacity="${stage}">`;
+    g += path(P.direct, C.tls, directO * 0.6, "8 8");
+    g += packets(P.direct, t, C.tls, directO);
+    g += tag(600, 220, "MQTT over TLS · port 8883", C.tls, vis(t, 6.5, 23));
+    // HA greyed out until the goal
+    const haLive = ease((t - 16) / 1);
+    g += `<g opacity="${0.35 + 0.65 * haLive}">${box(1150, 476, 150, 120, C.ha, "Home", "Assistant", haO, haIcon)}</g>`;
+    g += `<text x="1150" y="575" text-anchor="middle" fill="${C.dim}" font-size="16" opacity="${vis(t, 8, 15)}">sees nothing</text>`;
+    // Scene 2: the goal
+    g += path(P.brokerHa, C.broker, brokerO);
+    g += box(940, 476, 150, 120, C.broker, "MQTT broker", "e.g. Mosquitto", brokerO, brokerIcon);
+    g += path("M232,330 C500,420 760,470 866,476", C.ok, vis(t, 15, 23), "10 8");
+    g += packets("M232,330 C500,420 760,470 866,476", t, C.ok, vis(t, 16, 23));
+    g += packets(P.brokerHa, t, C.ok, vis(t, 17, 23), { count: 2, period: 1 });
+    // Router appears (scene 3)
+    g += path(P.lumaRouter, C.line, routerO);
+    g += box(560, 318, 130, 110, C.router, "Router", "firewall", routerO, routerIcon);
+    // Rule 1: 8883 rejected
+    const r1 = vis(t, 24, 45);
+    g += path(P.routerCloud, C.line, routerO, "6 8");
+    g += packets(P.lumaRouter, t, C.tls, vis(t, 24, 28.5), { stopAt: 0.82 });
+    g += cross(497, 318, vis(t, 25, 28.5));
+    g += tag(380, 280, "8883 → rejected", C.bad, vis(t, 25, 28.5));
+    // ... falls back to 1883, which would reach the cloud unencrypted
+    g += packets(P.lumaRouter, t, C.warn, vis(t, 28.5, 33));
+    g += packets(P.routerCloud, t, C.warn, vis(t, 29.3, 33));
+    g += tag(380, 280, "falls back to 1883", C.warn, vis(t, 28.5, 33));
+    g += tag(800, 210, "1883 unencrypted!", C.warn, vis(t, 29.5, 33));
+    g += ruleCard(40, 40, "Firewall rule", [["Source", "Luma's IP"], ["Destination", "any, port 8883"], ["Protocol", "TCP"], ["Action", "Reject"]], C.bad, r1, (t - 24) / 3);
+    // Rule 2: 1883 redirected to the broker
+    // The working setup: on from rule 2 to the end, except while rule 2
+    // points at Home Assistant to read the login.
+    const r2 = Math.max(vis(t, 33.5, 55), vis(t, 60, 81));
+    g += ruleCard(450, 40, "NAT rule (destination NAT)", [["Source", "Luma's IP"], ["Destination", "any, port 1883"], ["Translate to", "broker IP, 1883"]], C.ok, vis(t, 33.5, 45), (t - 34) / 3);
+    g += path(P.routerBroker, C.ok, r2);
+    g += packets(P.lumaRouter, t, C.ok, r2);
+    g += packets(P.routerBroker, t, C.ok, r2, { period: 1.6 });
+    g += packets(P.brokerHa, t, C.ok, vis(t, 35, 81), { count: 2, period: 1 });
+    g += tag(380, 280, "1883", C.ok, Math.max(vis(t, 34, 55), vis(t, 60, 81)));
+    g += tag(760, 430, "→ broker", C.ok, vis(t, 35, 45));
+    g += `<text x="250" y="${228}" fill="${C.dim}" font-size="17" opacity="${vis(t, 38, 45)}">Same network as the broker? Add a masquerade (source NAT) rule too.</text>`;
+    // Scene: DNS
+    const dns = vis(t, 45.5, 53);
+    g += `<g opacity="${dns}" transform="translate(40,60)">
+      <rect width="560" height="130" rx="12" fill="${C.panel}" stroke="${C.warn}" stroke-width="2"/>
+      <text x="20" y="36" fill="${C.warn}" font-size="19" font-weight="500">DNS override alone is not enough</text>
+      <text x="20" y="70" class="small mono">8.8.8.8 · 1.1.1.1 · 114.114.114.114</text>
+      <text x="20" y="102" class="small">hard-coded besides the one from DHCP</text>
+    </g>`;
+    // Scene: login capture
+    const lg = vis(t, 53.5, 64);
+    g += path(P.routerHa, C.ha, vis(t, 55, 60), "8 6");
+    g += packets(P.lumaRouter, t, C.ha, vis(t, 55.5, 60));
+    g += packets(P.routerHa, t, C.ha, vis(t, 55.5, 60));
+    g += tag(900, 262, "1883 → Home Assistant :18830", C.ha, vis(t, 55, 60));
+    g += `<g opacity="${vis(t, 57, 64)}" transform="translate(40,60)">
+      <rect width="560" height="150" rx="12" fill="${C.panel}" stroke="${C.ha}" stroke-width="2"/>
+      <text x="20" y="36" fill="${C.ha}" font-size="19" font-weight="500">Add integration → Capture the device's login</text>
+      <text x="20" y="72" class="small">user name</text><text x="150" y="72" fill="${C.text}" class="mono" font-size="16">••••••••••••</text>
+      <text x="20" y="100" class="small">password</text><text x="150" y="100" fill="${C.text}" class="mono" font-size="16">••••••••••••••••</text>
+      <text x="20" y="132" class="small">then: add it to the broker, point rule 2 back</text>
+    </g>`;
+    g += tag(940, 400, "login ✓", C.ok, vis(t, 60.5, 64));
+    // Scene: camera
+    const cam = vis(t, 64.5, 72);
+    g += path(P.camera, C.ha, cam, "4 6");
+    g += packets(P.camera, t, C.ha, cam, { count: 4, period: 2.2 });
+    g += tag(660, 562, "camera · UDP 32761 · local", C.ha, cam);
+    // Scene: relay
+    const rel = vis(t, 72.5, 81);
+    g += path(P.relay, C.tls, rel, "8 8");
+    g += packets(P.relay, t, C.tls, rel, { count: 2, period: 1.4 });
+    g += packets(P.relay, t, C.tls, rel, { count: 2, period: 1.4, reverse: true });
+    g += tag(1120, 330, "relay (optional)", C.tls, rel);
+    g += tag(800, 250, "Luma → cloud: blocked", C.dim, vis(t, 74, 81));
+    // The cloud and the Luma on top
+    g += cloud(1050, 170, vis(t, 5));
+    g += luma(170, 318, vis(t, 5));
+    g += `</g>`;
+  }
+  g += caption(t);
+  document.getElementById("s").innerHTML = g;
+}
+window.render = render;
+window.END = END;
+render(Number(new URLSearchParams(location.search).get("t") || 0));
+</script>
+</body>
+</html>

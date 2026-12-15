@@ -5,6 +5,10 @@ Assistant uses. Out of the box a PETLIBRO device talks to the PETLIBRO cloud
 instead. This page explains the one-time change in your network that makes it
 talk to your broker, and how to check it.
 
+The short version as a 90-second video (no sound):
+
+<a href="video/network-setup.mp4?raw=true"><img src="images/network-setup-video.png" alt="Explainer video: the two router rules, the device login, the local camera and the optional relay" width="480"></a>
+
 ## What has to happen
 
 1. The device connects to `mqtt.us.petlibro.com`. It tries **TLS on port

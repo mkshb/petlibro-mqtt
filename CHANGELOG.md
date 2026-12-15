@@ -23,6 +23,8 @@
   picture so the card keeps its height.
 - Unloading a device no longer waits about 35 seconds while the live view
   is open.
+- A 90-second explainer video of the network setup, linked from the README
+  and the network guide (source and render script in `tools/explainer/`).
 - Odor control: the switch for keeping the odor control running after
   cleaning is named so (it was "after use"), and its duration (1 to 5
   minutes) is a new setting.
