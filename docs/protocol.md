@@ -186,6 +186,11 @@ into the state, not replace it.
   - the cloud sends reference embeddings to the device (`PET_PROFILE_SERVICE`,
     below), which only makes sense if the device compares them itself.
   Images (`id`, `fullId`) go to the cloud storage; that needs the cloud.
+
+  The app's "AI assistant" switch is not a device setting: toggling it off
+  and on (2026-12-15, relay connected) sent no message to or from the
+  device. It only affects what the cloud does with data it already gets;
+  detection on the device is not changed by it.
 - `DEVICE_WEIGHT_EVENT` also comes every ~18 s while idle, with a flat series
   around the tare value (seen 2026-12-14).
 
