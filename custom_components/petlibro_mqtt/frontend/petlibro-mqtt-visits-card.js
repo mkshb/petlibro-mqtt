@@ -17,7 +17,9 @@ const VISITS_TEXT = {
     recording: "Recording", manual: "Recorded by hand", interrupted: "Cut off by a restart",
     leadIn: "{n} s before the visit", older: "Older", newer: "Newer", download: "Download", delete: "Delete",
     close: "Close", confirmDelete: "Delete this video?", failed: "Failed", keep: "kept {n} days",
-    cat: "Cat", urination: "Urine", defecation: "Stool", unknownDevice: "Device",
+    cat: "Cat", urination: "Urine", defecation: "Stool", softStool: "Soft stool", wateryStool: "Watery stool",
+    bloodyUrine: "Blood in urine", bloodyStool: "Blood in stool", worms: "Worms",
+    before: "Before", after: "After", waste: "{n} g left", wasteHint: "Tare after minus before the visit (experimental)", unknownDevice: "Device",
     cfgDevice: "Device (empty: all)", cfgTitle: "Title (optional)",
   },
   de: {
@@ -27,20 +29,32 @@ const VISITS_TEXT = {
     recording: "Aufnahme läuft", manual: "Von Hand aufgenommen", interrupted: "Durch einen Neustart abgebrochen",
     leadIn: "{n} s vor dem Besuch", older: "Älter", newer: "Neuer", download: "Herunterladen", delete: "Löschen",
     close: "Schließen", confirmDelete: "Dieses Video löschen?", failed: "Fehlgeschlagen", keep: "{n} Tage aufbewahrt",
-    cat: "Katze", urination: "Urin", defecation: "Kot", unknownDevice: "Gerät",
+    cat: "Katze", urination: "Urin", defecation: "Kot", softStool: "Weicher Kot", wateryStool: "Wässriger Kot",
+    bloodyUrine: "Blut im Urin", bloodyStool: "Blut im Kot", worms: "Würmer",
+    before: "Vorher", after: "Nachher", waste: "{n} g hinterlassen", wasteHint: "Tara nach minus vor dem Besuch (experimentell)", unknownDevice: "Gerät",
     cfgDevice: "Gerät (leer: alle)", cfgTitle: "Titel (optional)",
   },
 };
 
 // Detection types of the device and how they are shown.
+// Detection types of the device (seen: cat, urination, soft_stool) and the
+// app's findings; unknown ones are matched by their stem.
 const DETECTIONS = {
   cat: ["cat", "mdi:cat"],
   urination: ["urination", "mdi:water"],
-  pee: ["urination", "mdi:water"],
-  defecation: ["defecation", "mdi:emoticon-poop"],
-  poop: ["defecation", "mdi:emoticon-poop"],
-  stool: ["defecation", "mdi:emoticon-poop"],
+  soft_stool: ["softStool", "mdi:emoticon-poop"],
+  watery_poop: ["wateryStool", "mdi:emoticon-poop"],
+  bloody_pee: ["bloodyUrine", "mdi:alert-circle"],
+  bloody_poop: ["bloodyStool", "mdi:alert-circle"],
+  worms_in_poop: ["worms", "mdi:alert-circle"],
 };
+function detectionInfo(raw) {
+  const name = String(raw).toLowerCase();
+  if (DETECTIONS[name]) return DETECTIONS[name];
+  if (/urin|pee/.test(name)) return ["urination", "mdi:water"];
+  if (/stool|poop|fec/.test(name)) return [name.includes("_") ? name : "defecation", "mdi:emoticon-poop"];
+  return [name, "mdi:paw"];
+}
 
 const vEsc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -162,10 +176,10 @@ class PetlibroMqttVisitsCard extends HTMLElement {
     const seen = new Map();
     const named = this._pets(item).length > 0;
     for (const raw of item.detections || []) {
-      const [key, icon] = DETECTIONS[String(raw).toLowerCase()] || [raw, "mdi:paw"];
+      const [key, icon] = detectionInfo(raw);
       // "Cat" says nothing more once the device named the cat.
       if (key === "cat" && named) continue;
-      if (!seen.has(key)) seen.set(key, { label: this._t[key] || key, icon });
+      if (!seen.has(key)) seen.set(key, { label: this._t[key] || key.replace(/_/g, " "), icon });
     }
     return [...seen.values()];
   }
@@ -295,6 +309,9 @@ class PetlibroMqttVisitsCard extends HTMLElement {
         : `${item.weight} g`;
       tags.push(`<span class="tag"><ha-icon icon="mdi:scale"></ha-icon>${vEsc(weight)}</span>`);
     }
+    if (typeof item.waste === "number" && item.waste >= 1) {
+      tags.push(`<span class="tag" title="${vEsc(t.wasteHint)}"><ha-icon icon="mdi:weight-gram"></ha-icon>${vEsc(t.waste.replace("{n}", Math.round(item.waste)))}</span>`);
+    }
     if (item.trigger === "manual") tags.push(`<span class="tag"><ha-icon icon="mdi:gesture-tap"></ha-icon>${vEsc(t.manual)}</span>`);
     if (item.trigger === "interrupted") tags.push(`<span class="tag"><ha-icon icon="mdi:alert-outline"></ha-icon>${vEsc(t.interrupted)}</span>`);
     if (item.lead_in >= 1) tags.push(`<span class="tag"><ha-icon icon="mdi:history"></ha-icon>${vEsc(t.leadIn.replace("{n}", Math.round(item.lead_in)))}</span>`);
@@ -306,6 +323,10 @@ class PetlibroMqttVisitsCard extends HTMLElement {
           <div class="when">${vEsc(this._dayLabel(item.day))}, ${vEsc(this._time(item))} · ${vEsc(this._duration(item.duration))}${this._devices.length > 1 ? ` · ${vEsc(item.device || "")}` : ""}</div>
           ${tags.length ? `<div class="tags">${tags.join("")}</div>` : ""}
         </div>
+        ${item.before || item.after ? `<div class="shots">
+          ${[["before", t.before], ["after", t.after]].filter(([k]) => item[k]).map(([k, label]) => `
+            <a class="shot" href="${vEsc(item[k])}" target="_blank" rel="noopener"><img loading="lazy" alt="${vEsc(label)}" src="${vEsc(item[k])}"><span>${vEsc(label)}</span></a>`).join("")}
+        </div>` : ""}
         <div class="controls">
           <button class="btn" data-open="${vEsc(newer?.id || "")}" ${newer ? "" : "disabled"}><ha-icon icon="mdi:chevron-left"></ha-icon>${vEsc(t.newer)}</button>
           <button class="btn" data-open="${vEsc(older?.id || "")}" ${older ? "" : "disabled"}>${vEsc(t.older)}<ha-icon icon="mdi:chevron-right"></ha-icon></button>
@@ -406,6 +427,11 @@ const VISITS_STYLE = `
   .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
   .tag { display: flex; align-items: center; gap: 4px; padding: 3px 10px; border-radius: 12px; font-size: 0.8em;
     background: var(--secondary-background-color); color: var(--secondary-text-color); --mdc-icon-size: 16px; }
+  .shots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .shot { position: relative; display: block; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: #2a2f36; }
+  .shot img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .shot span { position: absolute; left: 6px; bottom: 4px; padding: 1px 8px; border-radius: 8px; font-size: 0.75em; color: #fff;
+    background: rgba(0, 0, 0, 0.55); }
   .controls { display: flex; align-items: center; gap: 6px; }
   .btn { display: flex; align-items: center; gap: 2px; padding: 6px 10px 6px 6px; border-radius: 18px;
     background: var(--secondary-background-color); font-size: 0.85em; font-weight: 500; }

@@ -71,6 +71,20 @@ PET_SUMMARY_SENSORS: tuple[PetSummaryDescription, ...] = (
         source_key="visits_today",
         combine=sum,
     ),
+    PetSummaryDescription(
+        key="urinations_today",
+        translation_key="pet_summary_urinations_today",
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        source_key="urinations_today",
+        combine=sum,
+    ),
+    PetSummaryDescription(
+        key="defecations_today",
+        translation_key="pet_summary_defecations_today",
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        source_key="defecations_today",
+        combine=sum,
+    ),
 )
 
 

@@ -3,28 +3,51 @@
 Pure Python, no Home Assistant imports.
 
 The device sends PET_POTTY_EVENT when a recognised cat has left:
-`startTime` (ms), `duration` (s) and `petId`. The weight is not in it; it
-comes from the scale (DEVICE_WEIGHT_EVENT, whose last series of a visit can
-arrive after the event) or else the AI detections during the visit
-(`obsWeight`). Their time stamps tie them to the visit.
+`startTime` (ms), `duration` (s) and `petId`. The rest is tied to the visit
+by time:
+
+- weight: the scale (DEVICE_WEIGHT_EVENT, whose last series of a visit can
+  arrive after the event), else the AI detections (`obsWeight`);
+- what the cat left: the AI's result types (`urination`, `soft_stool`, ...)
+  during the visit;
+- how much: the scale's tare after the visit minus the tare before it
+  (experimental: the tare drifts by a few grams).
 """
 
 from __future__ import annotations
 
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from statistics import median
 from typing import Any
 
-# Detections this long after the end of the visit still count for its weight.
+# Detections this long after the end of the visit still count for it.
 WEIGHT_SLACK_MS = 5000
 # Below this the drum is empty (or a paw on the edge).
 MIN_WEIGHT_G = 100.0
-# Weights kept: the scale sends 15 values every ~18 s, the AI one every ~8 s
+# Samples kept: the scale sends 15 values every ~18 s, the AI one every ~8 s
 # while a cat is inside.
 KEEP_SAMPLES = 256
-# A weight series that arrives this long after the visit still counts.
+KEEP_SERIES = 64
+# Data that arrives this long after the visit still counts for it.
 LATE_WEIGHT_MS = 60_000
+
+URINATION = "urination"
+DEFECATION = "defecation"
+
+
+def kind_of(detection: str) -> str | None:
+    """Urination or defecation for an AI result type, else None.
+
+    Seen so far: `urination`, `soft_stool`. The app knows more findings
+    (watery, bloody, worms); they are matched by their stem.
+    """
+    name = detection.lower()
+    if "urin" in name or "pee" in name:
+        return URINATION
+    if any(stem in name for stem in ("stool", "poop", "feces", "faeces")):
+        return DEFECATION
+    return None
 
 
 @dataclass(slots=True)
@@ -34,8 +57,14 @@ class PetVisits:
     last_start: int | None = None  # ms since epoch
     last_duration: int | None = None  # seconds
     last_weight: float | None = None  # grams
-    day: str | None = None  # local day of `count`, YYYY-MM-DD
+    # AI result types of the last visit (without "cat"), e.g. ["urination"].
+    last_findings: list[str] = field(default_factory=list)
+    # Grams left in the drum by the last visit (tare after minus before).
+    last_waste: float | None = None
+    day: str | None = None  # local day of the counts, YYYY-MM-DD
     count: int = 0
+    urinations: int = 0
+    defecations: int = 0
 
     def as_dict(self) -> dict[str, Any]:
         """Serialize for storage."""
@@ -43,8 +72,12 @@ class PetVisits:
             "last_start": self.last_start,
             "last_duration": self.last_duration,
             "last_weight": self.last_weight,
+            "last_findings": list(self.last_findings),
+            "last_waste": self.last_waste,
             "day": self.day,
             "count": self.count,
+            "urinations": self.urinations,
+            "defecations": self.defecations,
         }
 
     @classmethod
@@ -53,23 +86,35 @@ class PetVisits:
         if not isinstance(data, dict):
             return None
         visits = cls()
-        if _int(data.get("last_start")):
-            visits.last_start = data["last_start"]
-        if _int(data.get("last_duration")):
-            visits.last_duration = data["last_duration"]
-        if isinstance(weight := data.get("last_weight"), int | float) and not (
-            isinstance(weight, bool)
+        for name in (
+            "last_start",
+            "last_duration",
+            "count",
+            "urinations",
+            "defecations",
         ):
-            visits.last_weight = float(weight)
+            if _int(data.get(name)):
+                setattr(visits, name, data[name])
+        for name in ("last_weight", "last_waste"):
+            if _number(data.get(name)):
+                setattr(visits, name, float(data[name]))
+        if isinstance(findings := data.get("last_findings"), list):
+            visits.last_findings = [f for f in findings if isinstance(f, str)]
         if isinstance(day := data.get("day"), str):
             visits.day = day
-        if _int(data.get("count")):
-            visits.count = data["count"]
         return visits
+
+    def kinds(self) -> set[str]:
+        """Urination and/or defecation in the last visit."""
+        return {kind for f in self.last_findings if (kind := kind_of(f))}
 
 
 def _int(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def _number(value: Any) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool)
 
 
 def scale_samples(payload: dict[str, Any]) -> list[tuple[int, float]]:
@@ -79,11 +124,9 @@ def scale_samples(payload: dict[str, Any]) -> list[tuple[int, float]]:
     (sent), evenly spaced; `tareValue` is the empty drum. Only values of at
     least MIN_WEIGHT_G above the tare are returned.
     """
-    first, last, tare = (
-        payload.get("execTime"),
-        payload.get("ts"),
-        payload.get("tareValue"),
-    )
+    first = payload.get("execTime")
+    last = payload.get("ts")
+    tare = payload.get("tareValue")
     values = [
         item.get("weight")
         for item in payload.get("content") or ()
@@ -99,28 +142,42 @@ def scale_samples(payload: dict[str, Any]) -> list[tuple[int, float]]:
     return samples
 
 
-def _number(value: Any) -> bool:
-    return isinstance(value, int | float) and not isinstance(value, bool)
+@dataclass(frozen=True, slots=True)
+class _Series:
+    """One DEVICE_WEIGHT_EVENT: its time span and tare."""
+
+    first: int
+    last: int
+    tare: float
+    empty: bool  # no value above MIN_WEIGHT_G
 
 
 class WeightLog:
-    """Recent weights by time: the scale's series and the AI's `obsWeight`.
+    """Recent data by time: scale series, AI weights and AI result types.
 
-    The scale is preferred: the AI reports 0 at times while the scale shows
-    the cat.
+    The scale is preferred for the weight: the AI reports 0 at times while
+    the scale shows the cat.
     """
 
     def __init__(self) -> None:
         """Start empty."""
         self._scale: deque[tuple[int, float]] = deque(maxlen=KEEP_SAMPLES)
         self._ai: deque[tuple[int, float]] = deque(maxlen=KEEP_SAMPLES)
+        self._findings: deque[tuple[int, str]] = deque(maxlen=KEEP_SAMPLES)
+        self._series: deque[_Series] = deque(maxlen=KEEP_SERIES)
 
     def add_scale(self, payload: dict[str, Any]) -> None:
-        """Take the values of a DEVICE_WEIGHT_EVENT payload."""
-        self._scale.extend(scale_samples(payload))
+        """Take a DEVICE_WEIGHT_EVENT payload."""
+        samples = scale_samples(payload)
+        self._scale.extend(samples)
+        first = payload.get("execTime")
+        last = payload.get("ts")
+        tare = payload.get("tareValue")
+        if _int(first) and _int(last) and _number(tare):
+            self._series.append(_Series(first, last, float(tare), not samples))
 
     def add_detections(self, payload: dict[str, Any]) -> None:
-        """Take the weights of an AI_DETECTION_EVENTS payload."""
+        """Take an AI_DETECTION_EVENTS payload."""
         stamp = payload.get("ts")
         if not _int(stamp):
             return
@@ -130,15 +187,44 @@ class WeightLog:
             weight = result.get("obsWeight")
             if _number(weight) and weight >= MIN_WEIGHT_G:
                 self._ai.append((stamp, float(weight)))
+            kind = result.get("type")
+            if isinstance(kind, str) and kind and kind != "cat":
+                self._findings.append((stamp, kind))
+
+    @staticmethod
+    def _end(start_ms: int, duration_s: int) -> int:
+        return start_ms + duration_s * 1000 + WEIGHT_SLACK_MS
 
     def during(self, start_ms: int, duration_s: int) -> float | None:
         """Median weight from `start_ms` to the end of the visit."""
-        end = start_ms + duration_s * 1000 + WEIGHT_SLACK_MS
+        end = self._end(start_ms, duration_s)
         for samples in (self._scale, self._ai):
             values = [weight for stamp, weight in samples if start_ms <= stamp <= end]
             if values:
                 return round(median(values), 1)
         return None
+
+    def findings(self, start_ms: int, duration_s: int) -> list[str]:
+        """AI result types (without "cat") during the visit, in order."""
+        end = self._end(start_ms, duration_s)
+        seen: list[str] = []
+        for stamp, kind in self._findings:
+            if start_ms <= stamp <= end and kind not in seen:
+                seen.append(kind)
+        return seen
+
+    def waste(self, start_ms: int, end_ms: int) -> float | None:
+        """Tare after the visit minus the tare before it, in grams.
+
+        Before: the last empty series sent before the visit started. After:
+        the first empty series that started after the visit ended (the drum
+        is cleaned only minutes later).
+        """
+        before = [s for s in self._series if s.empty and s.last <= start_ms]
+        after = [s for s in self._series if s.empty and s.first >= end_ms]
+        if not before or not after:
+            return None
+        return round(after[0].tare - before[-1].tare, 1)
 
 
 def potty_event(payload: dict[str, Any]) -> tuple[int, int, int] | None:

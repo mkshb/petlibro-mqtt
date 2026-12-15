@@ -2,6 +2,8 @@
 
     <root>/<device folder>/<YYYY-MM-DD>/<HHMMSS>.mp4   the video
                                        /<HHMMSS>.jpg   its thumbnail
+                                       /<HHMMSS>.after.jpg   the drum after
+                                       /<HHMMSS>.before.jpg  and before
                                        /<HHMMSS>.json  start, duration, ...
 
 Day and time are local time. Everything here does file I/O: call it in the
@@ -29,7 +31,14 @@ _LOGGER = logging.getLogger(__name__)
 
 DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 STEM_RE = re.compile(r"^\d{6}(-\d{1,3})?$")
-MIME_TYPES = {"mp4": "video/mp4", "jpg": "image/jpeg"}
+# Files served to the frontend; the JSON file is read by the integration.
+MIME_TYPES = {
+    "mp4": "video/mp4",
+    "jpg": "image/jpeg",
+    "after.jpg": "image/jpeg",
+    "before.jpg": "image/jpeg",
+}
+EXTENSIONS = (*MIME_TYPES, "json")
 PART_SUFFIX = ".part.ts"
 # A leftover of a recording that was cut off (crash, power loss).
 STALE_PART_AGE = 3600  # seconds
@@ -78,15 +87,7 @@ class ClipStore:
 
     def path(self, day: str, stem: str, ext: str) -> Path | None:
         """Path of a clip's file; None for anything that is not one."""
-        if (
-            not DAY_RE.match(day)
-            or not STEM_RE.match(stem)
-            or ext
-            not in (
-                *MIME_TYPES,
-                "json",
-            )
-        ):
+        if not DAY_RE.match(day) or not STEM_RE.match(stem) or ext not in EXTENSIONS:
             return None
         return self.directory / day / f"{stem}.{ext}"
 
@@ -151,7 +152,7 @@ class ClipStore:
     def delete(self, day: str, stem: str) -> bool:
         """Remove a clip's files. False if there was no such clip."""
         found = False
-        for ext in (*MIME_TYPES, "json"):
+        for ext in EXTENSIONS:
             if (path := self.path(day, stem, ext)) and path.exists():
                 path.unlink()
                 found = True
@@ -194,7 +195,7 @@ class ClipStore:
                 if total <= max_bytes:
                     break
                 sizes = 0
-                for ext in (*MIME_TYPES, "json"):
+                for ext in EXTENSIONS:
                     path = self.path(clip.day, clip.stem, ext)
                     if path and path.exists():
                         sizes += path.stat().st_size
@@ -212,6 +213,14 @@ class ClipStore:
                 folder.rmdir()
         except OSError:
             pass
+
+
+def split_name(name: str) -> tuple[str, str] | None:
+    """Stem and extension of a file name ("214229.after.jpg")."""
+    for ext in sorted(MIME_TYPES, key=len, reverse=True):
+        if name.endswith(f".{ext}"):
+            return name[: -len(ext) - 1], ext
+    return None
 
 
 def write_meta(path: Path, meta: dict[str, Any]) -> None:

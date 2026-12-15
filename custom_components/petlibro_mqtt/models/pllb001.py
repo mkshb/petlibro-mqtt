@@ -158,14 +158,20 @@ def _visit_value(state: DeviceState, pet_id: int, name: str) -> Any:
     return getattr(visits, name) if visits else None
 
 
+def _waste(state: DeviceState, pet_id: int) -> float | None:
+    """Grams left by the last visit; the tare drifts, so never below 0."""
+    grams = _visit_value(state, pet_id, "last_waste")
+    return None if grams is None else max(0.0, grams)
+
+
 def _weight_kg(state: DeviceState, pet_id: int) -> float | None:
     grams = _visit_value(state, pet_id, "last_weight")
     return round(grams / 1000, 3) if grams else None
 
 
 # On each pet's own device: from the device's own verdict on each visit
-# (PET_POTTY_EVENT, sent when a recognised cat left) and the AI's weight
-# during the visit.
+# (PET_POTTY_EVENT, sent when a recognised cat left), the scale and the AI's
+# findings during the visit (see protocol/visits.py).
 PET_SENSORS: tuple[PetlibroPetSensorDescription, ...] = (
     PetlibroPetSensorDescription(
         key="last_visit",
@@ -178,6 +184,26 @@ PET_SENSORS: tuple[PetlibroPetSensorDescription, ...] = (
         translation_key="pet_visits_today",
         state_class=SensorStateClass.TOTAL_INCREASING,
         value_fn=lambda state, pet: state.visits_today(pet.id),
+    ),
+    PetlibroPetSensorDescription(
+        key="urinations_today",
+        translation_key="pet_urinations_today",
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        value_fn=lambda state, pet: state.visits_today(pet.id, "urinations"),
+    ),
+    PetlibroPetSensorDescription(
+        key="defecations_today",
+        translation_key="pet_defecations_today",
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        value_fn=lambda state, pet: state.visits_today(pet.id, "defecations"),
+    ),
+    PetlibroPetSensorDescription(
+        key="last_visit_waste",
+        translation_key="pet_last_visit_waste",
+        device_class=SensorDeviceClass.WEIGHT,
+        native_unit_of_measurement=UnitOfMass.GRAMS,
+        suggested_display_precision=0,
+        value_fn=lambda state, pet: _waste(state, pet.id),
     ),
     PetlibroPetSensorDescription(
         key="last_visit_duration",

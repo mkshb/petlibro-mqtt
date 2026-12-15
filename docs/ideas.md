@@ -96,6 +96,26 @@ a clip from the button; real visits still to come.
   in, ends 10 s after the drum was empty (28.6 s in all).
 - Later: the Luma card links to the last visit; audio.
 
+## Analysing what the cat left
+
+PETLIBRO's subscription analyses the waste in the cloud (findings in the
+app: soft, watery or bloody stool, blood in urine, worms, vomiting).
+
+1. **Built (2026-12-15)**: urinations and defecations per pet and day from
+   the device's own detections; grams left per visit from the tare
+   difference; a picture of the drum after the visit (and before it with
+   at least 2 s lead-in) with every video. To check with real cats: are
+   the counts right, is the tare difference usable (urine clumps weigh
+   20 to 80 g, the noise is a few grams)?
+2. **Optional AI** through Home Assistant's AI Task: the "after" picture,
+   cropped to the drum, to a model of the user's choice (local, e.g.
+   Ollama, or a cloud service) with a fixed schema (stool yes/no, count,
+   consistency, colour, urine clump size, anomalies). Result in the clip's
+   JSON, the card and pet sensors; an event on anomalies. Not a diagnosis;
+   night vision is black and white, so no colour at night.
+3. **Trends per pet**: frequency, amounts and findings against the cat's
+   own normal; a statistics card.
+
 ## Pets
 
 - Pet devices exist in the Pets entry (see "Pets" in `architecture.md`).

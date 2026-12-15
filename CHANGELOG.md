@@ -14,6 +14,11 @@
 - Pets: last visit, visits today, last visit duration and weight per pet,
   from the device's own recognition (PET_POTTY_EVENT) and the AI's weight
   during the visit; visits today also summed over all devices.
+- What the cat left: urinations and defecations today per pet, from the
+  device's own detections (`urination`, `soft_stool`, ...), and the grams
+  left at the last visit (tare after minus before, experimental). Videos
+  get a picture of the drum after the visit (and before it with enough
+  lead-in); the visits card shows them with the findings.
 - The Luma card shows *REC* while recording, and its notices sit on the
   picture so the card keeps its height.
 - Unloading a device no longer waits about 35 seconds while the live view

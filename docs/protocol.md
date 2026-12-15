@@ -222,6 +222,15 @@ into the state, not replace it.
     {"pet_potty": <image>}`.
   - So recognition runs on the device with the embeddings the cloud sent;
     which cat it was comes over MQTT.
+  - `AI_DETECTION_EVENTS` result types seen so far: `cat`, `urination`,
+    `soft_stool` (the device rates the stool itself; the name is not in the
+    app). The app knows more findings from the cloud's analysis (bloody pee
+    or poop, watery poop, worms, vomiting); whether the device reports any
+    of them is open. A result can come in the same millisecond as
+    `PET_POTTY_EVENT`.
+  - `tareValue` rises after a visit by what was left in the drum (before
+    the cleaning minutes later); with the toy it moved by -13 to +6 g, so
+    a few grams are noise.
   - The cloud only stores the reference: the embedding it sent is identical,
     value for value, to the one the device reported itself in
     `AI_DETECTION_EVENTS` for the image chosen in the app.

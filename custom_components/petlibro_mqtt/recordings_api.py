@@ -23,10 +23,11 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.http import KEY_HASS
 
 from .const import DOMAIN
-from .recordings import MIME_TYPES, Clip
+from .recordings import MIME_TYPES, Clip, split_name
 
 URL_BASE = f"/api/{DOMAIN}/recordings"
 SIGN_FOR = timedelta(hours=12)
+PICTURES = ("jpg", "before.jpg", "after.jpg")
 _REGISTERED = f"{DOMAIN}_recordings_api"
 
 
@@ -65,12 +66,15 @@ def clip_json(
     coordinator: Any,
     clip: Clip,
     refresh_token_id: str | None,
-    has_thumbnail: bool,
+    pictures: set[str],
 ) -> dict[str, Any]:
     """A clip as the card gets it, with signed URLs."""
 
     def sign(path: str) -> str:
         return async_sign_path(hass, path, SIGN_FOR, refresh_token_id=refresh_token_id)
+
+    def picture(ext: str) -> str | None:
+        return sign(file_url(entry_id, clip, ext)) if ext in pictures else None
 
     meta = clip.meta
     return {
@@ -85,19 +89,26 @@ def clip_json(
         "detections": meta.get("detections") or [],
         "pets": meta.get("pets") or [],
         "weight": meta.get("weight"),
+        "waste": meta.get("waste"),
         "size": clip.size,
         "video": sign(file_url(entry_id, clip, "mp4")),
-        "thumbnail": sign(file_url(entry_id, clip, "jpg")) if has_thumbnail else None,
+        "thumbnail": picture("jpg"),
+        "before": picture("before.jpg"),
+        "after": picture("after.jpg"),
     }
 
 
-def _list(coordinator: Any) -> tuple[list[tuple[Clip, bool]], int]:
-    """Clips with a flag for their thumbnail, and the bytes used (executor)."""
+def _list(coordinator: Any) -> tuple[list[tuple[Clip, set[str]]], int]:
+    """Clips with the pictures they have, and the bytes used (executor)."""
     store = coordinator.recorder.store
-    clips = [
-        (clip, bool((path := store.path(clip.day, clip.stem, "jpg")) and path.exists()))
-        for clip in store.clips()
-    ]
+    clips = []
+    for clip in store.clips():
+        pictures = {
+            ext
+            for ext in PICTURES
+            if (path := store.path(clip.day, clip.stem, ext)) and path.exists()
+        }
+        clips.append((clip, pictures))
     return clips, store.usage()
 
 
@@ -138,9 +149,9 @@ async def ws_list(
                 coordinator,
                 clip,
                 connection.refresh_token_id,
-                thumb,
+                pictures,
             )
-            for clip, thumb in clips
+            for clip, pictures in clips
         )
     items.sort(key=lambda item: item["start"] or "", reverse=True)
     connection.send_result(
@@ -185,10 +196,11 @@ class RecordingFileView(HomeAssistantView):
     ) -> web.StreamResponse:
         """Serve the file (with range requests, so videos can be seeked)."""
         hass = request.app[KEY_HASS]
-        stem, _, ext = name.rpartition(".")
+        parts = split_name(name)
         coordinator = recorders(hass).get(entry_id)
-        if coordinator is None or ext not in MIME_TYPES:
+        if coordinator is None or parts is None:
             return web.Response(status=HTTPStatus.NOT_FOUND)
+        stem, ext = parts
         path: Path | None = coordinator.recorder.store.path(day, stem, ext)
         if path is None or not await hass.async_add_executor_job(path.is_file):
             return web.Response(status=HTTPStatus.NOT_FOUND)

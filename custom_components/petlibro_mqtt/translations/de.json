@@ -111,6 +111,15 @@
       "pet_visits_today": {
         "name": "Besuche heute ({device})"
       },
+      "pet_urinations_today": {
+        "name": "Urin heute ({device})"
+      },
+      "pet_defecations_today": {
+        "name": "Kot heute ({device})"
+      },
+      "pet_last_visit_waste": {
+        "name": "Hinterlassen beim letzten Besuch ({device})"
+      },
       "pet_last_visit_duration": {
         "name": "Dauer des letzten Besuchs ({device})"
       },
@@ -125,6 +134,12 @@
       },
       "pet_summary_visits_today": {
         "name": "Besuche heute"
+      },
+      "pet_summary_urinations_today": {
+        "name": "Urin heute"
+      },
+      "pet_summary_defecations_today": {
+        "name": "Kot heute"
       },
       "last_recording": {
         "name": "Letzte Aufnahme"

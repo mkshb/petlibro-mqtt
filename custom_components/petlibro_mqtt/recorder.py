@@ -66,6 +66,9 @@ MAX_CLIP = 600.0  # a clip ends after this long in any case
 MIN_CLIP = 2.0  # shorter clips are dropped
 MANUAL_CLIP = 30.0  # length of a clip from the button
 THUMBNAIL_AFTER = 3.0  # the thumbnail is a key frame this long after the start
+# A picture of the drum before the visit needs at least this much lead-in;
+# with less the first frame already shows the cat.
+BEFORE_MIN_LEAD_IN = 2.0
 TICK = timedelta(seconds=1)
 # The device names the cat in PET_POTTY_EVENT when it leaves; that can come
 # after the clip ended. The last clip takes it for this long.
@@ -155,6 +158,23 @@ class _Recording:
     # AI's weight of what it saw.
     weight_ai: float | None = None
     weight_scale: list[float] = field(default_factory=list)
+    # The drum before the cat (first key frame of the lead-in) and after it
+    # left (last key frame of the clip).
+    before: bytes | None = None
+    after: bytes | None = None
+    # When the visit itself started and ended (ms), for the waste.
+    visit_start: int | None = None
+    visit_end: int | None = None
+
+
+@dataclass
+class _Finished:
+    """The last finished clip, for data that comes after it ended."""
+
+    clip: Clip
+    at: float  # monotonic
+    visit_start: int | None
+    visit_end: int | None
 
 
 class Recorder:
@@ -184,7 +204,7 @@ class Recorder:
         self._listeners: list[CALLBACK_TYPE] = []
         self._finishing: set[asyncio.Task[None]] = set()
         # The last finished clip and when it ended (monotonic), for late pets.
-        self._last_finished: tuple[Clip, float] | None = None
+        self._last_finished: _Finished | None = None
 
     @property
     def armed(self) -> bool:
@@ -359,6 +379,8 @@ class Recorder:
             return
         recording.writer.add(frame)
         self._take_thumbnail(recording, frame)
+        if frame.keyframe:
+            recording.after = frame.data
 
     def _buffer(self, frame: VideoFrame) -> None:
         """Keep about LEAD_IN seconds, starting at a key frame."""
@@ -416,12 +438,17 @@ class Recorder:
             thumbnail_at=(
                 newest + int(THUMBNAIL_AFTER * 1000) if newest is not None else None
             ),
+            visit_start=_now_ms() if trigger == "visit" else None,
         )
         self.recording = recording
+        if lead_in >= BEFORE_MIN_LEAD_IN:
+            recording.before = self._gops[0][0].data
         for gop in self._gops:
             for frame in gop:
                 recording.writer.add(frame)
                 self._take_thumbnail(recording, frame)
+                if frame.keyframe:
+                    recording.after = frame.data
         self._gops.clear()
         _LOGGER.debug(
             "%s: recording (%s, %.1f s lead-in)",
@@ -465,6 +492,10 @@ class Recorder:
     def _end(self) -> None:
         recording = self.recording
         assert recording is not None
+        if recording.visit_start is not None:
+            # The visit ended when the drum went quiet, TAIL seconds ago.
+            quiet = self._quiet_for(_monotonic())
+            recording.visit_end = _now_ms() - int(quiet * 1000)
         self.recording = None
         self._manual_until = None
         # Not bound to the config entry: an unload would cancel it before
@@ -508,6 +539,7 @@ class Recorder:
                 for pet_id in sorted(recording.pet_ids)
             ],
             "weight": _grams(recording),
+            "waste": self._waste(recording.visit_start, recording.visit_end),
         }
         try:
             clip = await self.hass.async_add_executor_job(
@@ -516,7 +548,11 @@ class Recorder:
                 writer.day,
                 writer.stem,
                 writer.frames,
-                recording.thumbnail,
+                {
+                    "jpg": recording.thumbnail,
+                    "before.jpg": recording.before,
+                    "after.jpg": recording.after,
+                },
                 meta,
             )
         except (OSError, ValueError) as err:
@@ -527,7 +563,9 @@ class Recorder:
         if clip is None:
             return
         self.last_clip = clip
-        self._last_finished = (clip, _monotonic())
+        self._last_finished = _Finished(
+            clip, _monotonic(), recording.visit_start, recording.visit_end
+        )
         _LOGGER.debug(
             "%s: recorded %s (%.0f s)",
             self.coordinator.display_name,
@@ -538,21 +576,39 @@ class Recorder:
         if self.max_bytes:
             await self.async_cleanup()
 
-    async def _async_add_pet(self, clip: Clip, pet_id: int) -> None:
-        """Name the cat in a clip that has already ended."""
-        name = self._pet_name(pet_id)
+    def _waste(self, start: int | None, end: int | None) -> float | None:
+        if start is None or end is None:
+            return None
+        return self.coordinator.data.waste_between(start, end)
+
+    def _patch_last(self, changes: dict[str, Any]) -> None:
+        """Add data to the last finished clip (it came after the clip)."""
+        assert self._last_finished is not None
+        clip = self._last_finished.clip
+        self.coordinator.config_entry.async_create_background_task(
+            self.hass, self._async_patch(clip, changes), "petlibro_mqtt recording"
+        )
+
+    async def _async_patch(self, clip: Clip, changes: dict[str, Any]) -> None:
         try:
             updated = await self.hass.async_add_executor_job(
-                _add_pet, self.store, clip, {"id": pet_id, "name": name}
+                _patch_meta, self.store, clip, changes
             )
         except (OSError, ValueError) as err:
-            _LOGGER.debug("Cannot add the pet to %s: %s", clip.key, err)
+            _LOGGER.debug("Cannot update %s: %s", clip.key, err)
             return
         if self.last_clip is not None and self.last_clip.key == clip.key:
             self.last_clip = updated
-        if self._last_finished and self._last_finished[0].key == clip.key:
-            self._last_finished = (updated, self._last_finished[1])
+        if self._last_finished and self._last_finished.clip.key == clip.key:
+            self._last_finished.clip = updated
         self._notify()
+
+    def _recent(self) -> _Finished | None:
+        """The last finished clip, if it ended less than LATE_PET ago."""
+        last = self._last_finished
+        if last is None or _monotonic() - last.at >= LATE_PET:
+            return None
+        return last
 
     def _pet_name(self, pet_id: int) -> str:
         for pet in self.coordinator.data.pets or ():
@@ -573,19 +629,24 @@ class Recorder:
                 return
             if recording is not None:
                 recording.pet_ids.add(pet_id)
-            elif (
-                self._last_finished is not None
-                and _monotonic() - self._last_finished[1] < LATE_PET
-                and _visit_in_clip(payload.get("startTime"), self._last_finished[0])
+            elif (last := self._recent()) is not None and _visit_in_clip(
+                payload.get("startTime"), last.clip
             ):
-                clip = self._last_finished[0]
-                self.coordinator.config_entry.async_create_background_task(
-                    self.hass,
-                    self._async_add_pet(clip, pet_id),
-                    "petlibro_mqtt recording pet",
-                )
+                pet = {"id": pet_id, "name": self._pet_name(pet_id)}
+                pets = [
+                    p for p in last.clip.meta.get("pets") or () if p.get("id") != pet_id
+                ]
+                self._patch_last({"pets": [*pets, pet]})
             return
         if recording is None:
+            # The tare after the visit comes with a later weight series.
+            if (
+                message.cmd == "DEVICE_WEIGHT_EVENT"
+                and (last := self._recent()) is not None
+                and last.clip.meta.get("waste") is None
+                and (waste := self._waste(last.visit_start, last.visit_end)) is not None
+            ):
+                self._patch_last({"waste": waste})
             return
         if message.cmd == "AI_DETECTION_EVENTS":
             for result in payload.get("results") or ():
@@ -619,15 +680,18 @@ def _visit_in_clip(start_ms: Any, clip: Clip) -> bool:
     return begin - timedelta(seconds=5) <= started <= until
 
 
-def _add_pet(store: ClipStore, clip: Clip, pet: dict[str, Any]) -> Clip:
-    """Add a pet to a clip's JSON file."""
+def _patch_meta(store: ClipStore, clip: Clip, changes: dict[str, Any]) -> Clip:
+    """Update fields in a clip's JSON file."""
     path = store.path(clip.day, clip.stem, "json")
     assert path is not None
     meta = json.loads(path.read_text(encoding="utf-8"))
-    pets = [p for p in meta.get("pets") or [] if p.get("id") != pet["id"]]
-    meta["pets"] = [*pets, pet]
+    meta.update(changes)
     write_meta(path, meta)
     return Clip(clip.day, clip.stem, meta, clip.size)
+
+
+def _now_ms() -> int:
+    return int(dt_util.utcnow().timestamp() * 1000)
 
 
 def _pet_id(value: Any) -> bool:
@@ -706,15 +770,18 @@ def _finish_files(
     day: str,
     stem: str,
     frames: int,
-    thumbnail: bytes | None,
+    pictures: dict[str, bytes | None],
     meta: dict[str, Any],
 ) -> Clip | None:
-    """Turn the MPEG-TS into MP4, write thumbnail and JSON. None if too short."""
+    """Turn the MPEG-TS into MP4, write the pictures and JSON.
+
+    `pictures`: key frames by extension (thumbnail, before, after). None if
+    the clip is too short.
+    """
     part = store.part_path(day, stem)
     video = store.path(day, stem, "mp4")
-    picture = store.path(day, stem, "jpg")
     info = store.path(day, stem, "json")
-    assert video and picture and info
+    assert video and info
     try:
         duration = remux_to_mp4(part, video) if frames else 0.0
         if duration < MIN_CLIP:
@@ -722,9 +789,10 @@ def _finish_files(
             return None
     finally:
         part.unlink(missing_ok=True)
-    if thumbnail is not None:
-        with contextlib.suppress(ValueError):
-            picture.write_bytes(keyframe_to_jpeg(thumbnail))
+    for ext, keyframe in pictures.items():
+        if keyframe is not None and (picture := store.path(day, stem, ext)):
+            with contextlib.suppress(ValueError):
+                picture.write_bytes(keyframe_to_jpeg(keyframe))
     meta["duration"] = round(duration, 1)
     write_meta(info, meta)
     return Clip(day, stem, meta, video.stat().st_size)

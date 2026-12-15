@@ -14,7 +14,14 @@ from typing import Any
 from .commands import STOP_PREFIX
 from .messages import Direction, Message
 from .pets import Pet
-from .visits import LATE_WEIGHT_MS, PetVisits, WeightLog, potty_event
+from .visits import (
+    DEFECATION,
+    LATE_WEIGHT_MS,
+    URINATION,
+    PetVisits,
+    WeightLog,
+    potty_event,
+)
 
 # Keys every payload carries. They are not device attributes.
 META_KEYS = frozenset({"cmd", "ts", "msgId", "seq", "code", "msg", "linkId"})
@@ -222,11 +229,12 @@ class DeviceState:
                 if isinstance(payload.get("lowLitterStatus"), bool):
                     self.low_litter = payload["lowLitterStatus"]
                 self._weights.add_detections(payload)
+                self._update_late(payload)
             case "PET_POTTY_EVENT":
                 self._apply_visit(payload)
             case "DEVICE_WEIGHT_EVENT":
                 self._weights.add_scale(payload)
-                self._update_late_weight(payload)
+                self._update_late(payload)
         activity = self.activity
         if activity is Activity.PAUSED:
             if self._paused_since is None:
@@ -244,35 +252,64 @@ class DeviceState:
         visits = self.visits.setdefault(pet_id, PetVisits())
         if visits.last_start is not None and start <= visits.last_start:
             return  # the same visit again, or an old one
+        day = self.day_of(start)
+        if visits.day != day:
+            visits.day, visits.count = day, 0
+            visits.urinations = visits.defecations = 0
+        visits.count += 1
         visits.last_start = start
         visits.last_duration = duration
-        visits.last_weight = self._weights.during(start, duration)
+        visits.last_findings = []
+        visits.last_weight = visits.last_waste = None
         self._last_visit = (pet_id, start, duration)
-        day = self.day_of(start)
-        if visits.day == day:
-            visits.count += 1
-        else:
-            visits.day, visits.count = day, 1
+        self._refresh_last_visit()
 
-    def _update_late_weight(self, payload: dict[str, Any]) -> None:
-        """The scale's last series of a visit comes after PET_POTTY_EVENT."""
+    def _update_late(self, payload: dict[str, Any]) -> None:
+        """Data of a visit that comes after PET_POTTY_EVENT.
+
+        The scale's last series and the tare after the visit come later; an
+        AI result can arrive in the same millisecond as the event.
+        """
         if self._last_visit is None:
             return
-        pet_id, start, duration = self._last_visit
+        _, start, duration = self._last_visit
         sent = payload.get("ts")
         if not isinstance(sent, int) or sent > start + duration * 1000 + LATE_WEIGHT_MS:
             self._last_visit = None
             return
-        visits = self.visits.get(pet_id)
-        if visits is not None and visits.last_start == start:
-            visits.last_weight = self._weights.during(start, duration)
+        self._refresh_last_visit()
 
-    def visits_today(self, pet_id: int) -> int:
-        """Visits of the pet today (local day)."""
+    def _refresh_last_visit(self) -> None:
+        """Weight, findings and waste of the last visit, from the log."""
+        assert self._last_visit is not None
+        pet_id, start, duration = self._last_visit
+        visits = self.visits.get(pet_id)
+        if visits is None or visits.last_start != start:
+            return
+        visits.last_weight = self._weights.during(start, duration)
+        visits.last_waste = self._weights.waste(start, start + duration * 1000)
+        before = visits.kinds()
+        visits.last_findings = self._weights.findings(start, duration)
+        after = visits.kinds()
+        # The counts of the day follow late findings of this visit.
+        for kind, change in [(k, -1) for k in before - after] + [
+            (k, 1) for k in after - before
+        ]:
+            if kind == URINATION:
+                visits.urinations = max(0, visits.urinations + change)
+            elif kind == DEFECATION:
+                visits.defecations = max(0, visits.defecations + change)
+
+    def waste_between(self, start_ms: int, end_ms: int) -> float | None:
+        """Grams left in the drum by a visit (tare after minus before)."""
+        return self._weights.waste(start_ms, end_ms)
+
+    def visits_today(self, pet_id: int, what: str = "count") -> int:
+        """Visits of the pet today (local day); or "urinations"/"defecations"."""
         visits = self.visits.get(pet_id)
         if visits is None or visits.day != self.day_of(int(self.wall_clock() * 1000)):
             return 0
-        return visits.count
+        return getattr(visits, what)
 
     def _apply_push(self, payload: dict[str, Any]) -> None:
         attrs = {k: v for k, v in payload.items() if k not in META_KEYS}

@@ -4,8 +4,11 @@ import json
 
 from custom_components.petlibro_mqtt.protocol import DeviceState, parse_message
 from custom_components.petlibro_mqtt.protocol.visits import (
+    DEFECATION,
+    URINATION,
     PetVisits,
     WeightLog,
+    kind_of,
     potty_event,
 )
 from tests.replay import MODEL, SERIAL
@@ -64,7 +67,9 @@ def test_state_counts_visits_per_local_day() -> None:
             "b",
         )
     )
-    assert state.visits[7] == PetVisits(START, 11, 552.3, "D1", 1)
+    assert state.visits[7] == PetVisits(
+        last_start=START, last_duration=11, last_weight=552.3, day="D1", count=1
+    )
     assert state.visits_today(7) == 1
     # Resent: not counted again.
     assert not state.apply(
@@ -141,3 +146,69 @@ def test_weight_from_the_scale_also_when_late() -> None:
     # Much later: does not change the visit any more.
     series(START + 300_000, [3000] * 15, "w4")
     assert state.visits[7].last_weight == 2554.1
+
+
+def test_kind_of() -> None:
+    assert kind_of("urination") == URINATION
+    assert kind_of("soft_stool") == DEFECATION
+    assert kind_of("watery_poop") == DEFECATION
+    assert kind_of("bloody_pee") == URINATION
+    assert kind_of("cat") is None
+
+
+def test_findings_and_waste_of_a_visit() -> None:
+    """Urine during the visit, soft stool in the same ms as the event."""
+    state = DeviceState()
+    state.wall_clock = lambda: START / 1000
+    state.day_of = lambda ms: "D1"
+
+    def series(first: int, values: list[int], tare: float, msg_id: str) -> None:
+        state.apply(
+            _message(
+                {
+                    "cmd": "DEVICE_WEIGHT_EVENT",
+                    "execTime": first,
+                    "ts": first + 18_000,
+                    "tareValue": tare,
+                    "content": [{"weight": v} for v in values],
+                },
+                msg_id,
+            )
+        )
+
+    def detection(ts: int, kinds: list[str], msg_id: str) -> None:
+        state.apply(
+            _message(
+                {
+                    "cmd": "AI_DETECTION_EVENTS",
+                    "ts": ts,
+                    "results": [{"type": k, "obsWeight": 0} for k in kinds],
+                },
+                msg_id,
+            )
+        )
+
+    series(START - 40_000, [45] * 15, 45.3, "w0")  # empty before
+    series(START - 20_000, [45] * 14 + [4545], 45.3, "w1")
+    detection(START + 5000, ["cat", "urination"], "a1")
+    potty = {"cmd": "PET_POTTY_EVENT", "startTime": START, "duration": 20, "petId": 7}
+    state.apply(_message(potty, "p"))
+    visits = state.visits[7]
+    assert visits.last_findings == ["urination"]
+    assert (visits.urinations, visits.defecations) == (1, 0)
+    assert visits.last_waste is None  # no series after the visit yet
+    # Late: a finding in the same ms as the event, then the empty drum with
+    # 32 g more tare.
+    detection(START + 20_000, ["cat", "soft_stool"], "a2")
+    assert visits.last_findings == ["urination", "soft_stool"]
+    assert (visits.urinations, visits.defecations) == (1, 1)
+    series(START + 21_000, [77] * 15, 77.3, "w2")
+    assert visits.last_waste == 32.0
+    assert state.visits_today(7, "urinations") == 1
+    assert state.visits_today(7, "defecations") == 1
+    # A second visit the same day, nothing found.
+    state.apply(_message({**potty, "startTime": START + 600_000}, "p2"))
+    assert visits.count == 2 and visits.last_findings == []
+    assert (visits.urinations, visits.defecations) == (1, 1)
+    restored = DeviceState.from_dict(json.loads(json.dumps(state.as_dict())))
+    assert restored.visits == state.visits

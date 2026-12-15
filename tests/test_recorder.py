@@ -174,6 +174,21 @@ def _push(hass: HomeAssistant, **fields) -> None:
     async_fire_mqtt_message(hass, EVENT_POST, json.dumps(payload))
 
 
+def _series(offset_ms: int, tare: float, value: int, msg_id: str) -> str:
+    """An empty-drum weight series that ends `offset_ms` from now."""
+    end = int(dt_util.utcnow().timestamp() * 1000) + offset_ms
+    return json.dumps(
+        {
+            "cmd": "DEVICE_WEIGHT_EVENT",
+            "msgId": msg_id,
+            "execTime": end - 18_000,
+            "ts": end,
+            "tareValue": tare,
+            "content": [{"weight": value}] * 15,
+        }
+    )
+
+
 async def _tick(hass: HomeAssistant, entry: MockConfigEntry) -> None:
     """Run the recorder's timer once and wait for clips it finished."""
     recorder = entry.runtime_data.recorder
@@ -192,6 +207,8 @@ async def test_visit_with_lead_in(
     assert hass.states.get(RECORDING).state == STATE_OFF
     assert hass.states.get(LAST).state == STATE_UNKNOWN
 
+    # The empty drum before the visit (tare 50.4 g).
+    async_fire_mqtt_message(hass, EVENT_POST, _series(-60_000, 50.4, 50, "w0"))
     # Something comes near: the camera starts, nothing is recorded yet.
     _push(hass, petCloseState=True, weightPottyPetState=False)
     await hass.async_block_till_done()
@@ -251,8 +268,14 @@ async def test_visit_with_lead_in(
 
     clips = await hass.async_add_executor_job(recorder.store.clips)
     assert len(clips) == 1
+    assert clips[0].meta["waste"] is None
+    # The empty drum after the visit: 32 g more tare, added to the clip.
+    async_fire_mqtt_message(hass, EVENT_POST, _series(20_000, 82.4, 82, "w9"))
+    await hass.async_block_till_done(wait_background_tasks=True)
+    clips = await hass.async_add_executor_job(recorder.store.clips)
     clip = clips[0]
     meta = clip.meta
+    assert meta["waste"] == 32.0
     assert meta["trigger"] == "visit"
     assert 2.5 <= meta["lead_in"] <= 4
     assert 7 <= meta["duration"] <= 9.5
@@ -261,7 +284,14 @@ async def test_visit_with_lead_in(
     # The scale's values during the clip, net of the tare: their median.
     assert meta["weight"] == 4045
     folder = tmp_path / "luma-beef" / clip.day
-    assert sorted(p.suffix for p in folder.iterdir()) == [".jpg", ".json", ".mp4"]
+    assert sorted(p.name.split(".", 1)[1] for p in folder.iterdir()) == [
+        "after.jpg",
+        "before.jpg",
+        "jpg",
+        "json",
+        "mp4",
+    ]
+    assert (folder / f"{clip.stem}.after.jpg").read_bytes()[:2] == b"\xff\xd8"
     assert (folder / f"{clip.stem}.jpg").read_bytes()[:2] == b"\xff\xd8"
     with av.open(str(folder / f"{clip.stem}.mp4")) as video:
         assert video.streams.video[0].codec_context.name == "h264"
@@ -419,6 +449,7 @@ def _make_clip(root: Path, day: str, stem: str, size: int) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     (folder / f"{stem}.mp4").write_bytes(b"x" * size)
     (folder / f"{stem}.jpg").write_bytes(b"\xff\xd8")
+    (folder / f"{stem}.after.jpg").write_bytes(b"\xff\xd8after")
     (folder / f"{stem}.json").write_text(
         json.dumps({"start": f"{day}T{stem[:2]}:{stem[2:4]}:{stem[4:]}+01:00"})
     )
@@ -483,6 +514,11 @@ async def test_frontend_api(
     item = result["recordings"][0]
     assert item["device_id"] == device_id
     assert "authSig=" in item["video"] and "authSig=" in item["thumbnail"]
+    assert item["before"] is None
+    response = await (await hass_client_no_auth()).get(item["after"])
+    assert response.status == 200
+    assert response.headers["Content-Type"] == "image/jpeg"
+    assert await response.read() == b"\xff\xd8after"
 
     # The signed URL works without a login, the plain one does not.
     client = await hass_client_no_auth()

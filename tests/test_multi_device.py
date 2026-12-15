@@ -193,8 +193,8 @@ async def test_one_device_per_pet_across_lumas(
     cat_a = device_registry.async_get_device_by_identifier(
         (DOMAIN, "pet_1000001"), pets_entry.entry_id
     )
-    # 2 summaries + 5 sensors from each Luma.
-    assert len(er.async_entries_for_device(entity_registry, cat_a.id)) == 12
+    # 4 summaries + 8 sensors from each Luma.
+    assert len(er.async_entries_for_device(entity_registry, cat_a.id)) == 20
 
     # Cat A unbound from the second Luma: only that Luma's sensors go.
     await _fire(hass, _profile(SERIAL_2, CAT_B))

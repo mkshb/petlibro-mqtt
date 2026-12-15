@@ -109,8 +109,10 @@ records a video of every visit, straight from the camera on your network:
   When something comes near the device first, the camera starts early, so
   the video includes up to ten seconds before the cat stepped in.
 - Per visit: an MP4 (the camera's own H.264, not re-encoded, about 10 MB a
-  minute), a thumbnail and a small JSON file (start, duration, detections,
-  weight).
+  minute), a thumbnail, a picture of the drum after the cat left (and one
+  before it, when there was enough lead-in) and a small JSON file (start,
+  duration, cat, weight, detections such as urine or soft stool, and the
+  grams left).
 - **Folder**: empty means `petlibro` in Home Assistant's media folder
   (`/media/petlibro` on Home Assistant OS). For a NAS, add it under
   Settings → System → Storage → *Add network storage* (it is mounted below
@@ -186,9 +188,12 @@ once). Choose reference photos for each pet in the app: the device then
 recognises the cats itself and reports which one it was after each visit.
 
 Per pet and device: *Last visit*, *Visits today* (from midnight, local
-time), *Last visit duration* and *Weight* (what the camera's AI weighed
-during the visit), and the number of reference features. Over all devices:
-*Last visit* and *Visits today*. Recorded videos are named after the cat
+time), *Urinations today* and *Defecations today* (from the device's own
+detections), *Last visit duration*, *Weight* (the scale during the visit),
+*Left at last visit* (grams: the tare after minus before the visit;
+experimental, the tare drifts by a few grams) and the number of reference
+features. Over all devices: *Last visit*, *Visits today*, *Urinations
+today* and *Defecations today*. Recorded videos are named after the cat
 too. Confirmed with a stuffed toy so far, not yet with real cats.
 
 ## Known limitations
