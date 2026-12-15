@@ -171,8 +171,10 @@ Labels follow the language of your user profile.
 
 *Add card* → *PETLIBRO visits (MQTT)*. Shows the recorded visits of all
 devices (or the one chosen under *Device*) as thumbnails by day, with filters
-by day, detection and cat. Tap a visit to play it in the card; newer/older,
-download, and delete (administrators only).
+by day, detection and cat (and by device with more than one). Tap a visit
+to play it in the card, with the cat, weight, findings, grams left and the
+pictures of the drum before and after; newer/older, download, and delete
+(administrators only).
 
 ```yaml
 type: custom:petlibro-mqtt-visits-card
@@ -198,12 +200,13 @@ too. Confirmed with a stuffed toy so far, not yet with real cats.
 
 ## Known limitations
 
-- **Cat visits are not confirmed yet.** The integration has seen camera
-  detections, cleaning cycles, commands, settings, the relay and the camera
-  on a real Luma, but no visit of a real cat. Everything around a visit (cat
-  inside, weight, automatic cleaning after a visit) follows the protocol, but
-  is unconfirmed. This will be checked before 0.1.0.
-- Per-pet visit and weight sensors are placeholders (see [Pets](#pets)).
+- **Real cat visits are not confirmed yet.** Visits were tested with a
+  stuffed toy registered as a pet: the device recognised it, and recording,
+  pet sensors, weight and findings worked. Real cats (other weight,
+  movement, how reliable the findings and the grams left are) will be
+  checked before 0.1.0.
+- *Left at last visit* (grams) is experimental: the scale's tare drifts by a
+  few grams.
 - Tested with one Luma on firmware 1.0.21 and Home Assistant Container. Not
   yet tested on Home Assistant OS or with several Lumas at once.
 - The network guide was checked on UniFi only. The other router recipes
