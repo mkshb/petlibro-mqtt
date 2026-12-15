@@ -442,10 +442,6 @@ class PetlibroMqttLumaCard extends HTMLElement {
         ${this._map.sleep ? `<button class="iconbtn ${sleepOn ? "on" : ""}" data-goto="gSleep" aria-label="${esc(t.sleepSettings)}" title="${esc(sleepOn ? t.sleepOn : t.sleepSettings)}"><ha-icon icon="mdi:weather-night"></ha-icon></button>` : ""}
       </div>`;
 
-    // Problems.
-    const alerts = PROBLEMS.filter((r) => this._on(r)).map((r) => `<button class="alert" data-info="${r}"><ha-icon icon="mdi:alert-circle-outline"></ha-icon>${esc(this._name(r))}</button>`);
-    if (this._on("autoPaused")) alerts.push(`<button class="alert info" data-info="autoPaused"><ha-icon icon="mdi:pause-circle-outline"></ha-icon>${esc(this._name("autoPaused"))}</button>`);
-
     // Tiles.
     const binValue = this._on("binMissing") ? t.missing : this._on("binFull") ? t.full : t.ok;
     let filterValue = "–";
@@ -496,7 +492,6 @@ class PetlibroMqttLumaCard extends HTMLElement {
     }
     this.shadowRoot.querySelector(".body").innerHTML = `
       ${head}
-      ${alerts.join("")}
       ${tiles}
       ${actions}
       ${tabBar}
@@ -537,11 +532,17 @@ class PetlibroMqttLumaCard extends HTMLElement {
     const dot = !this._online ? "off" : busy ? "busy" : activity.state === "paused" ? "warn" : "ok";
     const state = this._online ? this._fmt("activity") : t.offline;
     const canLive = this._map.camera && !this._config.image && this._ok("camera") && !camOff && this._online;
+    // Problems and notices sit on the picture, so they never change the card's height.
+    const notes = [
+      ...PROBLEMS.filter((r) => this._on(r)).map((r) => [r, "alert", "mdi:alert-circle-outline"]),
+      ...(this._on("autoPaused") ? [["autoPaused", "alert info", "mdi:pause-circle-outline"]] : []),
+    ].map(([r, cls, icon]) => `<button class="${cls}" data-info="${r}"><ha-icon icon="${icon}"></ha-icon>${esc(this._name(r))}</button>`).join("");
     pic.querySelector(".overlay").innerHTML = `
       <button class="chip state" data-info="activity"><span class="dot ${dot}"></span>${esc(state)}</button>
       ${this._on("catInside") ? `<span class="chip cat"><ha-icon icon="mdi:cat"></ha-icon>${esc(t.catInside)}</span>` : ""}
       ${canLive ? `<button class="chip live ${this._live ? "on" : ""}" data-live="1" aria-pressed="${!!this._live}">
         <ha-icon icon="${this._live ? "mdi:stop" : "mdi:play"}"></ha-icon>${esc(this._live ? t.stop : t.live)}</button>` : ""}
+      ${notes ? `<div class="notes">${notes}</div>` : ""}
       ${this._live && !this._stream ? `<span class="chip loading"><ha-circular-progress indeterminate size="tiny"></ha-circular-progress></span>` : ""}`;
   }
 
@@ -610,7 +611,8 @@ const STYLE = `
   .chip.cat { left: 12px; top: 44px; }
   .chip.live { right: 12px; top: 12px; font-weight: 500; }
   .chip.live.on { background: var(--error-color, #db4437); }
-  .chip.loading { right: 12px; bottom: 10px; padding: 4px; }
+  .chip.loading { right: 12px; top: 48px; padding: 4px; }
+  .notes { position: absolute; left: 10px; right: 10px; bottom: 10px; display: flex; flex-direction: column; gap: 6px; }
   .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
   .dot.ok { background: var(--success-color, #43a047); }
   .dot.busy { background: var(--info-color, #039be5); }
@@ -624,9 +626,9 @@ const STYLE = `
   .iconbtn { width: 44px; height: 44px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
     background: var(--secondary-background-color); color: var(--secondary-text-color); }
   .iconbtn.on { color: var(--primary-color); }
-  .alert { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; text-align: left;
-    color: var(--error-color, #db4437); background: rgba(219, 68, 55, 0.1); --mdc-icon-size: 20px; }
-  .alert.info { color: var(--primary-text-color); background: var(--secondary-background-color); }
+  .alert { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 10px; text-align: left; font-size: 0.85em;
+    color: #fff; background: var(--error-color, #db4437); --mdc-icon-size: 18px; }
+  .alert.info { background: rgba(0, 0, 0, 0.6); }
   .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
   .tile { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; border-radius: 10px;
     background: var(--secondary-background-color); text-align: left; }
