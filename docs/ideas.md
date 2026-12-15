@@ -54,9 +54,10 @@ Open:
 
 - Done: still pictures and live view from the integration's own Python
   client (see `camera.md`).
-- Open: audio (AAC on channel 3), behaviour without the cloud, several
-  viewers at once (app and HA), long viewing sessions, finding the device's
-  IP without an option (device tracker by MAC, LAN search by UID).
+- Done: behaviour without the cloud (2026-12-15, see `camera.md`).
+- Open: audio (AAC on channel 3), several viewers at once (app and HA), long
+  viewing sessions, finding the device's IP without an option (device
+  tracker by MAC, LAN search by UID).
 
 ## Pets
 

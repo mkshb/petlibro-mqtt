@@ -274,6 +274,6 @@ device talks to the cloud without encryption. Check both rules together.
 | Camera shows no picture | Device address missing in the options; the device has not restarted since the integration was installed (it reports its camera ID only at start); UDP 32761 from Home Assistant to the device is blocked |
 | Commands time out | Home Assistant's broker user may not write to `dl/+/+/device/service/sub` |
 | Cloud relay keeps reconnecting, app shows the device offline | Another connection uses the device's serial number: 8883 not blocked (the device talks to the cloud itself) or another bridge is still running |
-| App shows the device offline, relay off | Expected: without the relay the cloud does not hear from the device. The app sends one "disconnected" notification, and its live view stops working. The camera in Home Assistant needs no cloud (not tested with the relay off for a longer time yet) |
+| App shows the device offline, relay off | Expected: without the relay the cloud does not hear from the device. The app sends one "disconnected" notification, and its live view stops working. The camera in Home Assistant keeps working |
 | App still shows the device offline after the relay was switched back on | The app keeps the old state: close and reopen it |
 | No pets in Home Assistant | The pet list comes from the cloud: switch the cloud relay on |

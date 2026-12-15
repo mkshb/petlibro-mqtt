@@ -100,13 +100,14 @@ Home Assistant the RTSP URL.
   - no "camera open" command over MQTT before streaming;
   - no UDP broadcast: connecting by IP works across VLANs and from a pod
     network, as long as Home Assistant may reach UDP 32761 on the device.
-- Not tested yet: the integration's camera with the relay off. Nothing in its
-  path needs the cloud, but whether the device keeps its camera running
-  without a cloud connection for a longer time is open.
+- Tested with the relay off (2026-12-15, 30 minutes): still pictures and the
+  live view kept working, also after the app had reported the device as
+  disconnected (after 11 minutes; the app's live view stopped then). A new
+  camera session 19 minutes after that started as usual (first segment after
+  about 9 s).
 
 ## Next steps
 
 1. Audio.
-2. Test the camera with the relay off for a longer time.
 
 The vendor SDK stays out: it is licensed, never commit or redistribute it.
