@@ -114,7 +114,8 @@ records a video of every visit, straight from the camera on your network:
   the video includes up to ten seconds before the cat stepped in.
 - Per visit: an MP4 (the camera's own H.264, not re-encoded, about 10 MB a
   minute), a thumbnail, a picture of the drum after the cat left (and one
-  before it, when there was enough lead-in) and a small JSON file (start,
+  before it, when there was enough lead-in), a portrait of the cat (cut out
+  where the device's AI saw it) and a small JSON file (start,
   duration, cat, weight, detections such as urine or soft stool, and the
   grams left).
 - **Folder**: empty means `petlibro` in Home Assistant's media folder
@@ -171,7 +172,40 @@ litter, waste bin and filter, the actions, and the settings in tabs. The
 moon opens the sleep mode settings. *REC* shows while a visit is recorded.
 Labels follow the language of your user profile.
 
+### Pet card
+
+<img src="docs/images/pet-card.png" alt="Two pet cards: photo, today's visits, urinations and defecations, weight, visits over 7 days and weight over 30 days" width="680">
+
+*Add card* → *PETLIBRO pet (MQTT)* → choose the pet. One card per pet:
+picture, last visit, today's visits, urinations and defecations, weight
+(with a trend arrow against the last 7 days) and grams left at the last
+visit, visits per day over the last 7 days and the weight over 30
+days (from Home Assistant's long-term statistics, so they fill over time),
+and the last recorded visit to play.
+
+The picture: an entity of your choice (for example the avatar `image.…`
+of the PETLIBRO cloud integration), else a picture from *Media* (pick or
+upload it in the card's editor), else a URL, else the cat cut out of its
+last recorded visit (where the device's AI saw it), else an icon.
+
+```yaml
+type: custom:petlibro-mqtt-pet-card
+device_id: <the pet's device ID>
+media:                                 # optional: a picture from Media
+  media_content_id: media-source://media_source/local/einstein.jpg
+  media_content_type: image/jpeg
+image_entity: image.einstein_avatar   # optional
+image: /local/einstein.jpg            # optional
+```
+
 ### Visits card
+
+<p>
+  <img src="docs/images/visits-card.jpg" alt="The visits card: thumbnails of today's visits with the cat, the findings and the duration" width="340">
+  <img src="docs/images/visits-player.jpg" alt="A visit played in the card, with the cat, weight, findings, grams left and the drum before and after" width="340">
+</p>
+
+<sub>Screenshots with sample values; the videos show the stuffed toy used for testing before the cats moved in.</sub>
 
 *Add card* → *PETLIBRO visits (MQTT)*. Shows the recorded visits of all
 devices (or the one chosen under *Device*) as thumbnails by day, with filters
