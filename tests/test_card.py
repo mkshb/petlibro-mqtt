@@ -80,3 +80,13 @@ async def test_setup_entry_registers_card(
         assert await hass.config_entries.async_setup(config_entry.entry_id)
         await hass.async_block_till_done()
     setup_cards.assert_awaited_once_with(hass)
+
+
+def test_card_tabs_use_known_roles() -> None:
+    """Every row of the settings tabs names a role the card maps."""
+    source = CARD_JS.read_text(encoding="utf-8")
+    tabs = source.split("const TABS = {", 1)[1].split("\n};", 1)[0]
+    rows = re.findall(r'\["(\w+)", "(?:toggle|select|number|time)"', tabs)
+    assert len(rows) > 25
+    assert set(rows) <= set(_card_roles())
+    assert len(rows) == len(set(rows))

@@ -69,49 +69,72 @@ const PROBLEMS = ["weightError", "weightAbnormal", "doorStuck", "interrupted"];
 const BUSY = new Set(["cleaning", "leveling", "emptying", "paused", "stopping", "working"]);
 const BAD = new Set(["unavailable", "unknown", ""]);
 
-// A row: [role, kind] or [role, kind, condition]. Kinds: toggle, select, number, time.
+// Each tab holds groups: [title, rows]. A row: [role, kind, condition, label].
+// Kinds: toggle, select, number, time. condition: shown only when it holds.
+// label: a short name from TEXT, for rows whose group title already says the rest.
+const on = (role) => (c) => c._on(role);
 const TABS = {
   clean: [
-    ["autoClean", "toggle"],
-    ["cleanDelay", "number", (c) => c._on("autoClean")],
-    ["cleanMode", "select", (c) => c._on("autoClean")],
-    ["avoidRepeat", "toggle"],
-    ["coverAssist", "toggle"],
+    ["gAutoClean", [
+      ["autoClean", "toggle", null, "enabled"],
+      ["cleanMode", "select", on("autoClean"), "mode"],
+      ["cleanDelay", "number", on("autoClean"), "delay"],
+      ["avoidRepeat", "toggle"],
+    ]],
+    ["gWasteBin", [
+      ["coverAssist", "toggle"],
+    ]],
   ],
   odor: [
-    ["odorAuto", "toggle"],
-    ["odorMode", "select", (c) => c._on("odorAuto")],
-    ["odorStart", "time", (c) => c._on("odorAuto") && c._is("odorMode", "schedule")],
-    ["odorEnd", "time", (c) => c._on("odorAuto") && c._is("odorMode", "schedule")],
-    ["odorFan", "select", (c) => c._on("odorAuto")],
-    ["odorAfterUse", "toggle"],
-    ["odorManual", "toggle"],
-    ["odorManualFan", "select"],
-    ["odorTimerOff", "toggle"],
-    ["odorTimerInterval", "select", (c) => c._on("odorTimerOff")],
+    ["gOdorAuto", [
+      ["odorAuto", "toggle", null, "enabled"],
+      ["odorMode", "select", on("odorAuto"), "mode"],
+      ["odorStart", "time", (c) => c._on("odorAuto") && c._is("odorMode", "schedule"), "start"],
+      ["odorEnd", "time", (c) => c._on("odorAuto") && c._is("odorMode", "schedule"), "end"],
+      ["odorFan", "select", on("odorAuto"), "fan"],
+      ["odorAfterUse", "toggle", null, "afterUse"],
+    ]],
+    ["gOdorManual", [
+      ["odorManual", "toggle", null, "enabled"],
+      ["odorManualFan", "select", null, "fan"],
+    ]],
+    ["gOdorTimer", [
+      ["odorTimerOff", "toggle", null, "enabled"],
+      ["odorTimerInterval", "select", on("odorTimerOff"), "after"],
+    ]],
   ],
   camera: [
-    ["cameraOn", "toggle"],
-    ["camHours", "select"],
-    ["camStart", "time", (c) => c._is("camHours", "custom")],
-    ["camEnd", "time", (c) => c._is("camHours", "custom")],
-    ["nightVision", "select"],
-    ["fillLight", "toggle"],
-    ["audioRec", "toggle"],
-    ["petDetection", "toggle"],
-    ["recognition", "select"],
+    ["gCamera", [
+      ["cameraOn", "toggle", null, "enabled"],
+      ["camHours", "select", null, "activeHours"],
+      ["camStart", "time", (c) => c._is("camHours", "custom"), "start"],
+      ["camEnd", "time", (c) => c._is("camHours", "custom"), "end"],
+    ]],
+    ["gPicture", [
+      ["nightVision", "select"],
+      ["fillLight", "toggle"],
+      ["audioRec", "toggle"],
+    ]],
+    ["gRecognition", [
+      ["petDetection", "toggle", null, "enabled"],
+      ["recognition", "select", null, "sensitivity"],
+    ]],
   ],
   device: [
-    ["sleep", "toggle"],
-    ["sleepHours", "select", (c) => c._on("sleep")],
-    ["sleepStart", "time", (c) => c._on("sleep") && c._is("sleepHours", "custom")],
-    ["sleepEnd", "time", (c) => c._on("sleep") && c._is("sleepHours", "custom")],
-    ["sleepClean", "toggle", (c) => c._on("sleep")],
-    ["sleepOdor", "toggle", (c) => c._on("sleep")],
-    ["childLock", "toggle"],
-    ["sound", "toggle"],
-    ["volume", "number", (c) => c._on("sound")],
-    ["lights", "toggle"],
+    ["gSleep", [
+      ["sleep", "toggle", null, "enabled"],
+      ["sleepHours", "select", on("sleep"), "hours"],
+      ["sleepStart", "time", (c) => c._on("sleep") && c._is("sleepHours", "custom"), "start"],
+      ["sleepEnd", "time", (c) => c._on("sleep") && c._is("sleepHours", "custom"), "end"],
+      ["sleepClean", "toggle", on("sleep"), "allowClean"],
+      ["sleepOdor", "toggle", on("sleep"), "allowOdor"],
+    ]],
+    ["gControls", [
+      ["childLock", "toggle"],
+      ["lights", "toggle"],
+      ["sound", "toggle"],
+      ["volume", "number", on("sound")],
+    ]],
   ],
 };
 
@@ -126,6 +149,12 @@ const TEXT = {
     confirmEmpty: "Empty all litter from the drum into the waste bin?",
     noDevice: "No PETLIBRO Luma found.", failed: "Action failed",
     cfgDevice: "Device", cfgName: "Name (optional)", cfgImage: "Picture URL instead of the camera (optional)",
+    gAutoClean: "Automatic cleaning", gWasteBin: "Waste bin", gOdorAuto: "Automatic odor control",
+    gOdorManual: "Manual odor control", gOdorTimer: "Timed shut-off", gCamera: "Operation",
+    gPicture: "Picture and sound", gRecognition: "Pet recognition", gSleep: "Sleep mode", gControls: "Controls",
+    enabled: "Enabled", mode: "Mode", delay: "Delay", start: "Start", end: "End", fan: "Fan speed",
+    afterUse: "After use", after: "Turn off after", activeHours: "Active hours", hours: "Hours",
+    sensitivity: "Sensitivity", allowClean: "Allow cleaning", allowOdor: "Allow odor control",
   },
   de: {
     clean: "Reinigung", odor: "Geruch", camera: "Kamera", device: "Gerät",
@@ -137,6 +166,12 @@ const TEXT = {
     confirmEmpty: "Die gesamte Streu aus der Trommel in den Abfallbehälter entleeren?",
     noDevice: "Keine PETLIBRO Luma gefunden.", failed: "Aktion fehlgeschlagen",
     cfgDevice: "Gerät", cfgName: "Name (optional)", cfgImage: "Bild-URL statt der Kamera (optional)",
+    gAutoClean: "Automatische Reinigung", gWasteBin: "Abfallbehälter", gOdorAuto: "Automatische Geruchskontrolle",
+    gOdorManual: "Manuelle Geruchskontrolle", gOdorTimer: "Zeitgesteuerte Abschaltung", gCamera: "Betrieb",
+    gPicture: "Bild und Ton", gRecognition: "Haustiererkennung", gSleep: "Schlafmodus", gControls: "Bedienung",
+    enabled: "Aktiv", mode: "Modus", delay: "Verzögerung", start: "Beginn", end: "Ende", fan: "Lüfter",
+    afterUse: "Nach Benutzung", after: "Abschalten nach", activeHours: "Aktive Zeit", hours: "Zeitraum",
+    sensitivity: "Empfindlichkeit", allowClean: "Reinigung zulassen", allowOdor: "Geruchskontrolle zulassen",
   },
 };
 
@@ -335,10 +370,10 @@ class PetlibroMqttLumaCard extends HTMLElement {
     return `<button class="action ${primary ? "primary" : ""}" data-press="${role}" ${usable ? "" : "disabled"}>${esc(label)}</button>`;
   }
 
-  _row(role, kind) {
+  _row(role, kind, short) {
     const s = this._st(role);
     if (!s) return "";
-    const label = esc(this._name(role));
+    const label = esc((short && this._t[short]) || this._name(role));
     const dis = this._ok(role) ? "" : "disabled";
     let control = "";
     if (kind === "toggle") {
@@ -414,14 +449,20 @@ class PetlibroMqttLumaCard extends HTMLElement {
       ? `<div class="actions">${this._action("cancel", t.doCancel, true)}</div>`
       : `<div class="actions">${this._action("clean", t.doClean, true)}${this._action("level", t.doLevel)}${this._action("empty", t.doEmpty)}</div>`;
 
-    const tabs = Object.keys(TABS).filter((id) => TABS[id].some(([role]) => this._map[role]));
+    const tabs = Object.keys(TABS).filter((id) => TABS[id].some(([, rows]) => rows.some(([role]) => this._map[role])));
     if (!tabs.includes(this._tab)) this._tab = tabs[0];
     const tabBar = `<div class="tabs" role="tablist">${tabs
       .map((id) => `<button role="tab" aria-selected="${id === this._tab}" class="${id === this._tab ? "sel" : ""}" data-tab="${id}">${esc(t[id])}</button>`)
       .join("")}</div>`;
+    // A group shows when it has a row to show; its title then comes first.
     const rows = (TABS[this._tab] || [])
-      .filter(([role, , cond]) => this._map[role] && (!cond || cond(this)))
-      .map(([role, kind]) => this._row(role, kind))
+      .map(([title, groupRows]) => {
+        const shown = groupRows
+          .filter(([role, , cond]) => this._map[role] && (!cond || cond(this)))
+          .map(([role, kind, , short]) => this._row(role, kind, short))
+          .join("");
+        return shown ? `<div class="group">${esc(t[title])}</div>${shown}` : "";
+      })
       .join("");
 
     // The card's frame is built once: the picture area keeps its media.
@@ -572,8 +613,11 @@ const STYLE = `
   .tabs button { min-height: 40px; border-radius: 9px; font-size: 0.85em; font-weight: 500; color: var(--secondary-text-color); }
   .tabs button.sel { background: var(--card-background-color, #fff); color: var(--primary-text-color); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15); }
   .rows { display: flex; flex-direction: column; }
-  .row { display: flex; align-items: center; gap: 12px; min-height: 46px; border-bottom: 1px solid var(--divider-color); }
-  .row:last-child { border-bottom: none; }
+  .group { margin: 16px 0 2px; font-size: 0.75em; font-weight: 500; letter-spacing: 0.04em; text-transform: uppercase;
+    color: var(--secondary-text-color); }
+  .group:first-child { margin-top: 4px; }
+  .row { display: flex; align-items: center; gap: 12px; min-height: 46px; border-top: 1px solid var(--divider-color); }
+  .group + .row { border-top: none; }
   .rlabel { flex: 1; min-width: 0; font-size: 0.95em; }
   .switch { width: 40px; height: 24px; border-radius: 12px; position: relative; flex: none; background: var(--disabled-color, #bdbdbd); }
   .switch span { position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: left 0.15s; }
