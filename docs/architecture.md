@@ -8,8 +8,9 @@ The decisions were made on 2026-12-13.
 
 A Home Assistant integration for PETLIBRO devices (Luma litter box first) that
 receives state **locally over MQTT within about 1 s** and controls the device
-locally. The **Petlibro cloud keeps working**: app, camera live view, firmware
-updates and features we do not know yet. The integration is meant to be
+locally. The **Petlibro cloud keeps working**: app (including its live view),
+firmware updates and features we do not know yet. The camera in Home Assistant
+is local too. The integration is meant to be
 published (HACS), so setup has to be manageable for other users.
 
 ## Why a separate integration
@@ -135,7 +136,9 @@ The network part is described for users in `network-setup.md`.
    HA broker, with source DNAT (most reliable, since the device has
    hard-coded DNS servers) or a DNS override. Block `tcp/8883` for the device
    so it falls back to 1883. Do **not** block the device's internet access
-   entirely: the TUTK live view and image uploads need it.
+   entirely: the app's live view and the picture and log uploads need it.
+   Home Assistant's camera does not: it needs UDP 32761 from Home Assistant to
+   the device.
 2. **Device login on the broker.** On HAOS with the Mosquitto add-on, the
    integration adds it through the Supervisor (like Z-Wave JS/Matter manage
    their add-ons). With your own broker, add it by hand.
@@ -205,8 +208,9 @@ visits have been captured (see `ideas.md`).
 ## Optional Petlibro account
 
 Only for things MQTT does not carry: the device name from the app, pet
-details (weight, photo), the TUTK `authKey` for the camera
-(`/device/device/getP2pInfo`), maybe the device MQTT credentials.
+details (weight, photo), maybe the device MQTT credentials. The camera needs
+no account: the Luma accepts a LAN session with the UID it sends itself, no
+`authKey` (see `camera.md`).
 
 - Petlibro allows **one session per account**: logging in with the main
   account kicks out the app or another integration. Devices can be shared with
@@ -214,7 +218,9 @@ details (weight, photo), the TUTK `authKey` for the camera
 
 ## Camera
 
-See `camera.md`. A separate phase. No vendor libraries in the repo.
+See `camera.md`. Implemented in phase 5: own LAN client (`kalay/`), UDP 32761
+from Home Assistant to the device, no cloud call and no vendor libraries in the
+repo.
 
 ## Phases
 
@@ -225,8 +231,8 @@ See `camera.md`. A separate phase. No vendor libraries in the repo.
    cloud ignores replies to commands it did not send.
 3. Cloud relay in the integration (replaces any Mosquitto bridge). Options:
    relay on/off, device user name and password (entered by hand for now).
-4. Optional Petlibro account (device name, pet details, credentials, camera
-   `authKey`). Postponed: pet names come over MQTT.
+4. Optional Petlibro account (device name, pet details, credentials).
+   Postponed: pet names come over MQTT, the camera needs no account.
 5. Camera live view (TUTK, LAN): own Python client (`kalay/`), still picture
    and live view, see `camera.md`.
 

@@ -60,7 +60,7 @@ The clean-room `petlibro://` source in the go2rtc fork
   date/time overlay (night vision). The fork skips the DTLS step the app's SDK
   offers; the Luma does not require it either.
 - It worked while the cloud relay was on and the app showed the device online.
-  Without the cloud: not tested yet.
+  The integration's own client (above) uses the same LAN path.
 
 The PETLIBRO cloud integration (`jjjonesjr33/petlibro`) already uses this fork
 for the feeder: it downloads a pinned binary, runs it on 127.0.0.1 and gives
@@ -88,23 +88,25 @@ Home Assistant the RTSP URL.
 ## Without the cloud?
 
 - The **app** live view needs the cloud (login, device list, `getP2pInfo`,
-  online state).
-- A **local client** (go2rtc or similar) should be able to connect in LAN mode:
-  find the device by UID via UDP broadcast and authenticate at the device. The
-  cloud would only be needed once, to get the `authKey`. docker-wyze-bridge
-  does the same for Wyze with `NET_MODE=LAN`.
-- Open risks:
-  - Nebula may require short-lived tokens from a binding server.
-  - The app may send a "camera open" command before streaming. If so it goes
-    over MQTT. It was not part of the capture yet, so capture it while opening
-    the live view, on Wi-Fi and on mobile data.
-  - In k3s, UDP broadcast does not cross the pod network: use `hostNetwork` or
-    connect directly by IP.
+  online state). With the relay off it kept working until the app reported
+  the device as disconnected (about 10 minutes), then it stopped (tested
+  2026-12-14).
+- The **integration's camera** makes no cloud call. It connects directly by
+  IP (UDP 32761, Home Assistant to the device), with the UID from
+  `DEVICE_START_EVENT`. The earlier open questions are answered by the working
+  client:
+  - no `authKey`, no Nebula binding server: the Luma accepts the LAN session
+    without them;
+  - no "camera open" command over MQTT before streaming;
+  - no UDP broadcast: connecting by IP works across VLANs and from a pod
+    network, as long as Home Assistant may reach UDP 32761 on the device.
+- Not tested yet: the integration's camera with the relay off. Nothing in its
+  path needs the cloud, but whether the device keeps its camera running
+  without a cloud connection for a longer time is open.
 
 ## Next steps
 
-1. Call `getP2pInfo` once, read-only, with an existing token. The answer
-   shows classic IOTC/AV (`uid` + `authKey`) or Nebula.
-2. Capture MQTT while opening the live view.
-3. Pick a client: an open-source Kalay implementation (check go2rtc) or the
-   vendor SDK. The vendor SDK is licensed: never commit or redistribute it.
+1. Audio.
+2. Test the camera with the relay off for a longer time.
+
+The vendor SDK stays out: it is licensed, never commit or redistribute it.

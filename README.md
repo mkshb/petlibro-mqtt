@@ -84,7 +84,8 @@ Settings → Devices & services → PETLIBRO MQTT → the device → *Configure*
   on; firmware updates are not (they could end local operation). App actions
   that arrive late because the relay was off are dropped.
 - **Relay off**: everything in Home Assistant keeps working, including the
-  clock, sleep mode and the camera in Home Assistant. The app shows the device
+  clock and sleep mode. The camera in Home Assistant makes no cloud call
+  either; a longer test with the relay off is still open. The app shows the device
   as offline, its camera view stops, and the pet list is not updated.
 
 ## Camera

@@ -15,10 +15,15 @@ talk to your broker, and how to check it.
      falls back at once), and
    - **redirect TCP port 1883** from the device to your MQTT broker
      (destination NAT).
-3. Everything else stays open. The device still needs the internet for
-   pictures, the camera live view and the app. Do not block it completely.
+3. Everything else stays open. The app needs the device's internet access:
+   for its live view, the photos of the visits and the device's log uploads.
+   Home Assistant's camera does not (see point 5). Blocking the device
+   completely is not tested.
 4. Your broker must accept the device's own login (see
    [Device login](#device-login)).
+5. For the camera, Home Assistant connects to the device directly in your
+   network: **UDP port 32761**, from Home Assistant to the device. It makes no
+   cloud call and needs no PETLIBRO account.
 
 Why not just a DNS entry? The device asks hard-coded public DNS servers
 (`8.8.8.8`, `1.1.1.1`, `114.114.114.114`) besides the one from DHCP, so a local
@@ -28,7 +33,7 @@ always works.
 Before you start:
 
 - Give the device a **fixed IP address** (DHCP reservation). The rules below
-  use it.
+  use it, and so does the camera (option "Device address (camera)").
 - Note the IP address of your MQTT broker (for the Mosquitto add-on: the
   address of Home Assistant).
 - If the device and the broker are in the **same network** (same subnet), the
@@ -75,6 +80,11 @@ change between versions; the rule types and fields below are what matters.
 5. **Masquerade** is only needed if the device and the broker are in the same
    network. In the checked setup they are not (device in an appliance VLAN,
    broker in a server VLAN), so there is no masquerade rule.
+6. **Camera**: Home Assistant must reach the device on UDP 32761. Between
+   networks in the *Internal* zone that is the default, and the checked setup
+   needs no rule for it. If you block traffic into the device's VLAN, allow
+   UDP 32761 from Home Assistant to the device; the answers come back on the
+   same connection.
 
 The firewall policy shows a hit counter: every time the device connects, it
 tries 8883 first, so the counter grows with each reconnect (switching the
@@ -161,6 +171,10 @@ another address in your network. Options:
   PETLIBRO device, with the OpenWrt rules above;
 - a router or firewall that supports destination NAT between the FRITZ!Box
   and your network.
+
+Other routers: the camera needs no NAT, only that Home Assistant may send UDP
+to port 32761 of the device (and receive the answers). Within one network
+that always works.
 
 ## Device login
 
@@ -257,8 +271,9 @@ device talks to the cloud without encryption. Check both rules together.
 | Device not discovered | Redirect missing or not active; 8883 not blocked; device login missing on the broker |
 | Device goes offline after a router update | The rules were lost |
 | Device goes offline after some days | Its IP address changed: use a DHCP reservation |
+| Camera shows no picture | Device address missing in the options; the device has not restarted since the integration was installed (it reports its camera ID only at start); UDP 32761 from Home Assistant to the device is blocked |
 | Commands time out | Home Assistant's broker user may not write to `dl/+/+/device/service/sub` |
 | Cloud relay keeps reconnecting, app shows the device offline | Another connection uses the device's serial number: 8883 not blocked (the device talks to the cloud itself) or another bridge is still running |
-| App shows the device offline, relay off | Expected: without the relay the cloud does not hear from the device. The app sends one "disconnected" notification, and its camera view stops working |
+| App shows the device offline, relay off | Expected: without the relay the cloud does not hear from the device. The app sends one "disconnected" notification, and its live view stops working. The camera in Home Assistant needs no cloud (not tested with the relay off for a longer time yet) |
 | App still shows the device offline after the relay was switched back on | The app keeps the old state: close and reopen it |
 | No pets in Home Assistant | The pet list comes from the cloud: switch the cloud relay on |
