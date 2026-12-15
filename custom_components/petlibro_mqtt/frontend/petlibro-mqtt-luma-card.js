@@ -8,6 +8,8 @@ const CARD_TAG = "petlibro-mqtt-luma-card";
 const PICTURE_REFRESH_MS = 60000;
 // The live view in the card stops by itself after this long.
 const LIVE_MAX_MS = 5 * 60000;
+// A number with at most this many steps is a dropdown, else a slider.
+const MAX_DROPDOWN_STEPS = 12;
 
 // role -> [entity domain, translation_key] of this integration
 const ROLES = {
@@ -386,8 +388,19 @@ class PetlibroMqttLumaCard extends HTMLElement {
         .join("")}</select>`;
     } else if (kind === "number") {
       const a = s.attributes || {};
-      control = `<input type="range" data-number="${role}" aria-label="${label}" min="${a.min ?? 0}" max="${a.max ?? 100}" step="${a.step ?? 1}" value="${esc(parseFloat(s.state) || 0)}" ${dis}>
-        <span class="rvalue">${esc(this._fmt(role))}</span>`;
+      const [min, max, step] = [Number(a.min ?? 0), Number(a.max ?? 100), Number(a.step ?? 1)];
+      const value = parseFloat(s.state);
+      if ((max - min) / step <= MAX_DROPDOWN_STEPS) {
+        // A few fixed values, like the device's minute choices: a dropdown, as for a select.
+        const values = [];
+        for (let v = min; v <= max + 1e-9; v += step) values.push(Math.round(v * 1000) / 1000);
+        control = `<select data-number="${role}" aria-label="${label}" ${dis}>${values
+          .map((v) => `<option value="${v}" ${v === value ? "selected" : ""}>${esc(this._fmt(role, String(v)))}</option>`)
+          .join("")}</select>`;
+      } else {
+        control = `<input type="range" data-number="${role}" aria-label="${label}" min="${min}" max="${max}" step="${step}" value="${esc(Number.isFinite(value) ? value : min)}" ${dis}>
+          <span class="rvalue">${esc(this._fmt(role))}</span>`;
+      }
     } else if (kind === "time") {
       control = `<input type="time" data-time="${role}" aria-label="${label}" value="${esc(BAD.has(s.state) ? "" : s.state.slice(0, 5))}" ${dis}>`;
     }
