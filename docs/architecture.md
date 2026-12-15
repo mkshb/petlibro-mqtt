@@ -16,7 +16,7 @@ published (HACS), so setup has to be manageable for other users.
 
 | Option | Why not |
 |---|---|
-| Add Luma to `smcneece/petlibro-local` | That project *replaces* the cloud: it captures credentials, answers time and config itself, has its own scheduler and UI. Keeping the cloud contradicts its design, and the Luma is not there yet. |
+| Add Luma to `smcneece/petlibro-local` | A different approach: it replaces the cloud for feeders and fountains as an app (add-on) or container with its own interface and scheduler. This project wanted a native Home Assistant integration in which the cloud can stay. The two complement each other; the Luma findings from here are shared with petlibro-local (issue #20). |
 | Add a local path to `jjjonesjr33/petlibro` | That integration is cloud-only. A local MQTT path with network and broker requirements is a major change in the opposite direction and a support burden for the maintainers. |
 | **Own integration (`petlibro_mqtt`)** | Local first (`iot_class: local_push`), cloud only as an optional extra. |
 

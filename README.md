@@ -2,6 +2,10 @@
 
 Unofficial. Not affiliated with or endorsed by PETLIBRO.
 
+> **Beta.** Tested on one Luma so far. Real cat visits have not been
+> confirmed yet, see [Known limitations](#known-limitations). Reports of what
+> works and what doesn't are very welcome.
+
 A Home Assistant integration for PETLIBRO devices that works over **your own
 MQTT broker** instead of the PETLIBRO cloud. State changes arrive within about
 a second, commands work without the cloud, and the camera picture comes
@@ -96,6 +100,19 @@ Pets bound to the device in the PETLIBRO app get their own devices under a
 once). Visit and weight sensors per pet are placeholders for now; recognition
 results are being worked on (see [docs/ideas.md](docs/ideas.md)).
 
+## Known limitations
+
+- **Cat visits are not confirmed yet.** The integration has seen camera
+  detections, cleaning cycles, commands, settings, the relay and the camera
+  on a real Luma, but no visit of a real cat. Everything around a visit (cat
+  inside, weight, automatic cleaning after a visit) follows the protocol, but
+  is unconfirmed. This will be checked before 0.1.0.
+- Per-pet visit and weight sensors are placeholders (see [Pets](#pets)).
+- Tested with one Luma on firmware 1.0.21 and Home Assistant Container. Not
+  yet tested on Home Assistant OS or with several Lumas at once.
+- The network guide was checked on UniFi only. The other router recipes
+  follow the vendors' documentation.
+
 ## Troubleshooting
 
 See [Checking it](docs/network-setup.md#checking-it) and
@@ -111,6 +128,21 @@ on your broker, keeps the state and sends commands like the cloud does. The
 relay logs in to the PETLIBRO cloud as the device and forwards both
 directions. Details: [architecture](docs/architecture.md),
 [protocol](docs/protocol.md), [camera](docs/camera.md).
+
+## Related projects
+
+- **[petlibro-local](https://github.com/smcneece/petlibro-local)** by
+  smcneece runs PETLIBRO feeders and fountains without the cloud: an app
+  (add-on) or container with its own interface and scheduler that also
+  brings the devices into Home Assistant. If you have a feeder or a
+  fountain, that's the place to go. Its notes on the feeders' and fountains'
+  MQTT protocol helped a lot in understanding the Luma, and what was found
+  here about the Luma is shared there
+  ([petlibro-local#20](https://github.com/smcneece/petlibro-local/issues/20)).
+- **[PETLIBRO cloud integration](https://github.com/jjjonesjr33/petlibro)**
+  by jjjonesjr33 talks to the PETLIBRO cloud and supports many models. It
+  can run next to this integration, for example for the visit history per
+  pet that only the cloud keeps.
 
 ## Contributing
 

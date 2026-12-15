@@ -1,8 +1,10 @@
 # Changelog
 
-## 0.1.0
+## 0.1.0b1 (beta)
 
-First release. Device: PETLIBRO Luma smart litter box (PLLB001).
+First public beta. Device: PETLIBRO Luma smart litter box (PLLB001). See
+[Known limitations](README.md#known-limitations) for what is not confirmed
+yet.
 
 - Local push over your own MQTT broker: state, faults and settings of the
   Luma in Home Assistant within about a second; commands (clean, empty,
