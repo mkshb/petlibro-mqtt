@@ -168,6 +168,27 @@ async def test_number_scaled(
     assert hass.states.get(entity_id).state == "5.0"
 
 
+async def test_odor_control_after_cleaning_duration(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, config_entry: MockConfigEntry
+) -> None:
+    await setup_with_capture(hass, config_entry)
+    entity_id = "number.luma_odor_control_after_cleaning_duration"
+    state = hass.states.get(entity_id)
+    assert state.state == "2.0"  # durationAfterDeodorization 2
+    assert (state.attributes["min"], state.attributes["max"]) == (2, 5)
+    sent = answer_commands(hass, mqtt_mock, iter([0]))
+
+    await hass.services.async_call(
+        NUMBER_DOMAIN,
+        SERVICE_SET_VALUE,
+        {ATTR_ENTITY_ID: entity_id, ATTR_VALUE: 4},
+        blocking=True,
+    )
+
+    assert commands(sent, "ATTR_SET_SERVICE") == [{"durationAfterDeodorization": 4}]
+    assert hass.states.get(entity_id).state == "4.0"
+
+
 async def test_volume(
     hass: HomeAssistant, mqtt_mock: MqttMockHAClient, config_entry: MockConfigEntry
 ) -> None:

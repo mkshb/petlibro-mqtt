@@ -201,7 +201,7 @@
         "name": "Odor control timed shut-off"
       },
       "odor_control_after_use": {
-        "name": "Odor control after use"
+        "name": "Odor control after cleaning"
       },
       "indicator_lights": {
         "name": "Indicator lights"
@@ -305,6 +305,9 @@
       }
     },
     "number": {
+      "odor_control_after_cleaning_duration": {
+        "name": "Odor control after cleaning duration"
+      },
       "clean_delay": {
         "name": "Cleaning delay"
       },

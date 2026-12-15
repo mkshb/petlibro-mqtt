@@ -6,6 +6,9 @@
   download, no dashboard resource): camera picture with a live view on tap,
   state, problems, litter, waste bin and filter, the actions, and all
   settings in tabs.
+- Odor control: the switch for keeping the odor control running after
+  cleaning is named so (it was "after use"), and its duration (2 to 5
+  minutes) is a new setting.
 
 ## 0.1.0b1 (beta)
 

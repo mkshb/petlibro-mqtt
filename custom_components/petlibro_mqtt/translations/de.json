@@ -201,7 +201,7 @@
         "name": "Zeitgesteuerte Abschaltung"
       },
       "odor_control_after_use": {
-        "name": "Geruchskontrolle nach Benutzung"
+        "name": "Geruchskontrolle nach der Reinigung"
       },
       "indicator_lights": {
         "name": "Kontrollleuchten"
@@ -305,6 +305,9 @@
       }
     },
     "number": {
+      "odor_control_after_cleaning_duration": {
+        "name": "Dauer der Geruchskontrolle nach der Reinigung"
+      },
       "clean_delay": {
         "name": "Verzögerung der Reinigung"
       },

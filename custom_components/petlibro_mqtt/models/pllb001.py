@@ -389,6 +389,17 @@ NUMBERS: tuple[PetlibroNumberDescription, ...] = (
         native_unit_of_measurement=UnitOfTime.MINUTES,
         mode=NumberMode.BOX,
     ),
+    # "Keep running after cleaning" in the app; the app offers 2 to 5 minutes.
+    PetlibroNumberDescription(
+        key="odor_control_after_cleaning_duration",
+        translation_key="odor_control_after_cleaning_duration",
+        field="durationAfterDeodorization",
+        native_min_value=2,
+        native_max_value=5,
+        native_step=1,
+        native_unit_of_measurement=UnitOfTime.MINUTES,
+        mode=NumberMode.SLIDER,
+    ),
     PetlibroNumberDescription(
         key="volume",
         translation_key="volume",

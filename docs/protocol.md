@@ -99,7 +99,7 @@ The field names match the cloud HTTP API. Important fields:
 | `idenPetExistWeight`, `idenPetLeaveWeight`, `idenPetExistWeightNight` | presence thresholds (g) |
 | `cleanModeEnable`, `cleanMode` (`AUTO`/`PLAN`), `autoDelaySec`, `avoidRepeatClean`, `avoidRepeatCleanTime` | automatic cleaning |
 | `enableAdsorption` | waste cover assist |
-| `deodorizationModeSwitch`, `deodorizationMode` (`SMART`/`PERIOD`), `actDeodorizationMode` (`SMART`/`PERIOD`/`MANUAL`, the trigger currently acting), `deodorizationStateOn`, `deodorizationWindSpeed` (`LOW`/`HIGH`), `deodorizationStart/EndTimeUtc`, `deodorizationTimerOffSwitch/Interval`, `afterDeodorizationSwitch`, `durationAfterDeodorization`, `manualDeodorizationSwitch`, `manualDeodorizationWindSpeed`, `timedDeodorizationStart/EndTime` | odor control |
+| `deodorizationModeSwitch`, `deodorizationMode` (`SMART`/`PERIOD`), `actDeodorizationMode` (`SMART`/`PERIOD`/`MANUAL`, the trigger currently acting), `deodorizationStateOn`, `deodorizationWindSpeed` (`LOW`/`HIGH`), `deodorizationStart/EndTimeUtc`, `deodorizationTimerOffSwitch/Interval` (timed shut-off of the manual odor control), `afterDeodorizationSwitch` + `durationAfterDeodorization` (keep running after cleaning, 2 to 5 minutes in the app), `manualDeodorizationSwitch`, `manualDeodorizationWindSpeed`, `timedDeodorizationStart/EndTime` | odor control |
 | `lightSwitch`, `lightAgingType`, `soundSwitch`, `soundAgingType`, `volume` (0–100) | panel lights, sound |
 | `disableHardwareButton` | child lock |
 | `enableSleepMode`, `sleepModeType` (1/2), `sleepStart/EndTimeUtc`, `enableAutoCleanInSleepMode`, `enableDeodorizationInSleepMode` | sleep mode |
