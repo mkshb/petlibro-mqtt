@@ -7,7 +7,7 @@ talk to your broker, and how to check it.
 
 The short version as a 90-second video (no sound):
 
-<a href="video/network-setup.mp4"><img src="images/network-setup-video.png" alt="Explainer video: the two router rules, the device login, the local camera and the optional relay" width="480"></a>
+https://github.com/user-attachments/assets/e8e56f83-89ca-4153-a046-c6c59aaee765
 
 ## What has to happen
 
