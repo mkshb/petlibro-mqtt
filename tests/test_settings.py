@@ -175,7 +175,7 @@ async def test_odor_control_after_cleaning_duration(
     entity_id = "number.luma_odor_control_after_cleaning_duration"
     state = hass.states.get(entity_id)
     assert state.state == "2.0"  # durationAfterDeodorization 2
-    assert (state.attributes["min"], state.attributes["max"]) == (2, 5)
+    assert (state.attributes["min"], state.attributes["max"]) == (1, 5)
     sent = answer_commands(hass, mqtt_mock, iter([0]))
 
     await hass.services.async_call(
