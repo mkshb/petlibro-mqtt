@@ -208,9 +208,12 @@ knows loses its device. Removing waits until every enabled device entry is
 loaded and has sent its list, so a device that starts late does not cost its
 pets their history. A deleted device entry takes its sensors along.
 
-Luma sensors per pet: last visit, visits today, weight, recognition features.
-Only the last one has data so far; the others are placeholders until real
-visits have been captured (see `ideas.md`).
+Luma sensors per pet: last visit, visits today, last visit duration, weight,
+recognition features. The visits come from `PET_POTTY_EVENT` (the device's
+own recognition, sent when the cat left), the weight is the median
+`obsWeight` of the AI detections during the visit. Kept in the device
+entry's saved state (`protocol/visits.py`); "today" is Home Assistant's
+local day and starts again at midnight.
 
 ## Optional Petlibro account
 

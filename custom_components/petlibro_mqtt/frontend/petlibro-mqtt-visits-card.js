@@ -160,8 +160,11 @@ class PetlibroMqttVisitsCard extends HTMLElement {
   }
   _detections(item) {
     const seen = new Map();
+    const named = this._pets(item).length > 0;
     for (const raw of item.detections || []) {
       const [key, icon] = DETECTIONS[String(raw).toLowerCase()] || [raw, "mdi:paw"];
+      // "Cat" says nothing more once the device named the cat.
+      if (key === "cat" && named) continue;
       if (!seen.has(key)) seen.set(key, { label: this._t[key] || key, icon });
     }
     return [...seen.values()];

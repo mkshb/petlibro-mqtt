@@ -10,6 +10,7 @@ import pytest
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
     async_fire_mqtt_message,
+    async_fire_time_changed,
 )
 from pytest_homeassistant_custom_component.typing import MqttMockHAClient
 
@@ -17,6 +18,7 @@ from homeassistant import config_entries
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.util import dt as dt_util
 
 from custom_components.petlibro_mqtt import async_remove_config_entry_device
 from custom_components.petlibro_mqtt.cloud_mqtt import CloudStatus
@@ -185,14 +187,14 @@ async def test_one_device_per_pet_across_lumas(
     # Cat A: sensors from both Lumas plus the summaries, on one device.
     assert hass.states.get("sensor.cat_a_last_visit_luma").state == "unknown"
     assert hass.states.get("sensor.cat_a_last_visit_luma_f00d").state == "unknown"
-    assert hass.states.get("sensor.cat_a_visits_today").state == "unknown"
+    assert hass.states.get("sensor.cat_a_visits_today").state == "0"
     assert hass.states.get("sensor.cat_b_recognition_features_luma_f00d").state == "2"
     assert hass.states.get("sensor.cat_b_last_visit_luma") is None
     cat_a = device_registry.async_get_device_by_identifier(
         (DOMAIN, "pet_1000001"), pets_entry.entry_id
     )
-    # 2 summaries + 4 sensors from each Luma.
-    assert len(er.async_entries_for_device(entity_registry, cat_a.id)) == 10
+    # 2 summaries + 5 sensors from each Luma.
+    assert len(er.async_entries_for_device(entity_registry, cat_a.id)) == 12
 
     # Cat A unbound from the second Luma: only that Luma's sensors go.
     await _fire(hass, _profile(SERIAL_2, CAT_B))
@@ -220,6 +222,112 @@ async def test_one_device_per_pet_across_lumas(
         (DOMAIN, "pet_1000001"), pets_entry.entry_id
     )
     assert cat_a.name == "Cat A2"
+
+
+def _event(serial: str, payload: dict) -> tuple[str, str]:
+    return (
+        f"dl/{MODEL}/{serial}/device/event/post",
+        json.dumps({**payload, "msgId": f"e{next(_MSG_IDS)}"}),
+    )
+
+
+def _visit(serial: str, pet_id: int, start_ms: int, duration: int) -> tuple[str, str]:
+    return _event(
+        serial,
+        {
+            "cmd": "PET_POTTY_EVENT",
+            "startTime": start_ms,
+            "duration": duration,
+            "petId": pet_id,
+            "petImgId": "x_full.jpg",
+            "videoState": 6,
+        },
+    )
+
+
+def _detection(serial: str, ts_ms: int, grams: float) -> tuple[str, str]:
+    return _event(
+        serial,
+        {
+            "cmd": "AI_DETECTION_EVENTS",
+            "ts": ts_ms,
+            "results": [{"type": "cat", "obsWeight": grams, "reidScore": 70}],
+        },
+    )
+
+
+async def test_visits_per_pet(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    luma_1: MockConfigEntry,
+    luma_2: MockConfigEntry,
+    freezer,
+) -> None:
+    await hass.config.async_set_time_zone("Europe/Berlin")
+    freezer.move_to("2026-12-15 20:00:00+01:00")
+    _pets_entry(hass)
+    await _setup_all(hass, luma_1)
+    start = int(dt_util.parse_datetime("2026-12-15T19:00:00+01:00").timestamp() * 1000)
+    await _fire(
+        hass,
+        _heartbeat(SERIAL),
+        _heartbeat(SERIAL_2),
+        _profile(SERIAL, CAT_A),
+        _profile(SERIAL_2, CAT_A),
+        # Entering (light), inside, and a detection long before: only the
+        # ones during the visit count, below 100 g is ignored.
+        _detection(SERIAL, start - 600_000, 9999),
+        _detection(SERIAL, start - 1000, 6),
+        _detection(SERIAL, start + 4000, 4520),
+        _detection(SERIAL, start + 12000, 4530),
+        _detection(SERIAL, start + 20000, 4540),
+        _visit(SERIAL, 1000001, start, 15),
+    )
+    assert hass.states.get("sensor.cat_a_last_visit_luma").state == (
+        "2026-12-15T18:00:00+00:00"
+    )
+    assert hass.states.get("sensor.cat_a_visits_today_luma").state == "1"
+    assert hass.states.get("sensor.cat_a_last_visit_duration_luma").state == "15"
+    assert hass.states.get("sensor.cat_a_weight_luma").state == "4.53"
+    assert hass.states.get("sensor.cat_a_last_visit_luma_f00d").state == "unknown"
+    assert hass.states.get("sensor.cat_a_visits_today_luma_f00d").state == "0"
+
+    # The same event again (resent) does not count twice; a later visit on
+    # the other Luma adds to the summary.
+    await _fire(
+        hass,
+        _visit(SERIAL, 1000001, start, 15),
+        _visit(SERIAL_2, 1000001, start + 3_600_000, 40),
+    )
+    assert hass.states.get("sensor.cat_a_visits_today_luma").state == "1"
+    assert hass.states.get("sensor.cat_a_visits_today").state == "2"
+    assert hass.states.get("sensor.cat_a_last_visit").state == (
+        "2026-12-15T19:00:00+00:00"
+    )
+    # No detection during that visit: no weight from it.
+    assert hass.states.get("sensor.cat_a_weight_luma_f00d").state == "unknown"
+
+    # Midnight (local time): today starts at 0, the last visit stays.
+    freezer.move_to("2026-12-15 23:59:30+01:00")
+    await _fire(hass, _heartbeat(SERIAL), _heartbeat(SERIAL_2))
+    assert hass.states.get("sensor.cat_a_visits_today").state == "2"
+    freezer.move_to("2026-12-16 00:00:02+01:00")
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.cat_a_visits_today").state == "0"
+    assert hass.states.get("sensor.cat_a_visits_today_luma").state == "0"
+    assert hass.states.get("sensor.cat_a_weight_luma").state == "4.53"
+
+    # Kept over a restart of the entry.
+    await hass.config_entries.async_reload(luma_1.entry_id)
+    await hass.async_block_till_done()
+    await _fire(hass, _heartbeat(SERIAL))
+    assert hass.states.get("sensor.cat_a_last_visit_duration_luma").state == "15"
+    freezer.move_to("2026-12-16 08:00:00+01:00")
+    await _fire(
+        hass, _heartbeat(SERIAL), _visit(SERIAL, 1000001, start + 86_400_000, 9)
+    )
+    assert hass.states.get("sensor.cat_a_visits_today_luma").state == "1"
 
 
 async def test_pets_kept_while_a_device_is_not_loaded(

@@ -14,7 +14,11 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr, issue_registry as ir
-from homeassistant.helpers.event import async_call_later, async_track_time_interval
+from homeassistant.helpers.event import (
+    async_call_later,
+    async_track_time_change,
+    async_track_time_interval,
+)
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
@@ -207,6 +211,12 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
         self._unsubscribe.append(
             async_track_time_interval(
                 self.hass, self._async_check_online, ONLINE_CHECK_INTERVAL
+            )
+        )
+        # "Visits today" starts again at midnight.
+        self._unsubscribe.append(
+            async_track_time_change(
+                self.hass, self._async_new_day, hour=0, minute=0, second=1
             )
         )
         self._unsubscribe.append(
@@ -410,6 +420,11 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
         self.async_update_listeners()
 
     @callback
+    def _async_new_day(self, _now: datetime) -> None:
+        if self.data.visits:
+            self.async_update_listeners()
+
+    @callback
     def _async_check_online(self, _now: datetime) -> None:
         online = self._compute_online()
         if online != self._online:
@@ -468,6 +483,10 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
         # Use HA's clock so the pause grace period follows it (and tests can
         # move it).
         state.clock = lambda: dt_util.utcnow().timestamp()
+        state.wall_clock = lambda: dt_util.utcnow().timestamp()
+        state.day_of = lambda ms: (
+            dt_util.as_local(dt_util.utc_from_timestamp(ms / 1000)).date().isoformat()
+        )
         return state
 
     def _stored_data(self) -> dict[str, Any]:

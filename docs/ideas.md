@@ -98,10 +98,12 @@ a clip from the button; real visits still to come.
 
 ## Pets
 
-- Pet devices exist in the Pets entry (see "Pets" in `architecture.md`). Fill last visit,
-  visits today and weight once real visits have been captured: how does the
-  Luma report which cat it was (`AI_DETECTION_EVENTS` with pets?), and is
-  the cat's weight in `DEVICE_WEIGHT_EVENT`?
+- Pet devices exist in the Pets entry (see "Pets" in `architecture.md`).
+  Done (2026-12-15): last visit, visits today, last visit duration and
+  weight from `PET_POTTY_EVENT` and the AI's `obsWeight` during the visit.
+  To check with real cats: one event per visit? `petWeightMean` (the
+  device's learned weight) once it is filled; an event entity per visit for
+  automations; a statistics card.
 - **Recognition without the cloud?** The device computes embeddings and
   matching scores itself (see "Cat visits" in `protocol.md`); the cloud only
   supplies the reference embeddings. To check once the cats are there:

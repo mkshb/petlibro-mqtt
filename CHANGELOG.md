@@ -11,6 +11,9 @@
   of your choice (also a NAS) for a number of days or up to a size. In the
   media browser and in a new visits card (thumbnails by day, filters, player).
   Entities: recording, last recording, and a button to record a clip.
+- Pets: last visit, visits today, last visit duration and weight per pet,
+  from the device's own recognition (PET_POTTY_EVENT) and the AI's weight
+  during the visit; visits today also summed over all devices.
 - The Luma card shows *REC* while recording, and its notices sit on the
   picture so the card keeps its height.
 - Unloading a device no longer waits about 35 seconds while the live view

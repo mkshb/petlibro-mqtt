@@ -24,6 +24,7 @@ from datetime import datetime, timedelta, tzinfo
 import json
 import logging
 from pathlib import Path
+from statistics import median
 import time
 from typing import TYPE_CHECKING, Any, BinaryIO
 
@@ -46,6 +47,7 @@ from .kalay.assembler import VideoFrame
 from .kalay.mpegts import MpegTsMuxer
 from .media import first_frame_jpeg, keyframe_to_jpeg, remux_to_mp4
 from .protocol import Message
+from .protocol.visits import scale_samples
 from .recordings import Clip, ClipStore, default_root, write_meta
 
 if TYPE_CHECKING:
@@ -149,9 +151,10 @@ class _Recording:
     thumbnail_final: bool = False
     detections: set[str] = field(default_factory=set)
     pet_ids: set[int] = field(default_factory=set)
-    # Grams: the AI's weight of what it saw, else scale peak minus tare.
+    # Grams: the scale's values during the clip (net of the tare), else the
+    # AI's weight of what it saw.
     weight_ai: float | None = None
-    weight_scale: float | None = None
+    weight_scale: list[float] = field(default_factory=list)
 
 
 class Recorder:
@@ -596,17 +599,10 @@ class Recorder:
                 if weight and weight > (recording.weight_ai or 0):
                     recording.weight_ai = weight
         elif message.cmd == "DEVICE_WEIGHT_EVENT":
-            weights = [
-                value
-                for item in payload.get("content") or ()
-                if isinstance(item, dict)
-                and (value := _number(item.get("weight"))) is not None
-            ]
-            tare = _number(payload.get("tareValue"))
-            if weights and tare is not None:
-                weight = max(weights) - tare
-                if weight > (recording.weight_scale or 0):
-                    recording.weight_scale = weight
+            since = int(recording.start.timestamp() * 1000)
+            recording.weight_scale.extend(
+                grams for stamp, grams in scale_samples(payload) if stamp >= since
+            )
 
 
 def _visit_in_clip(start_ms: Any, clip: Clip) -> bool:
@@ -647,7 +643,9 @@ def _number(value: Any) -> float | None:
 
 def _grams(recording: _Recording) -> int | None:
     """Weight in grams of what was inside, if it was more than noise."""
-    weight = recording.weight_ai or recording.weight_scale
+    if recording.weight_scale:
+        return round(median(recording.weight_scale))
+    weight = recording.weight_ai
     return round(weight) if weight and weight >= 50 else None
 
 

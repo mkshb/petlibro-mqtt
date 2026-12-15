@@ -145,21 +145,46 @@ SENSORS: tuple[PetlibroSensorDescription, ...] = (
     ),
 )
 
-# On each pet's own device. Visits and weight are placeholders: which cat a
-# visit was and how the device reports it is not known yet (no capture of
-# real visits). Until then they stay unknown.
+
+def _last_visit(state: DeviceState, pet_id: int) -> datetime | None:
+    visits = state.visits.get(pet_id)
+    if visits is None or visits.last_start is None:
+        return None
+    return datetime.fromtimestamp(visits.last_start / 1000, tz=UTC)
+
+
+def _visit_value(state: DeviceState, pet_id: int, name: str) -> Any:
+    visits = state.visits.get(pet_id)
+    return getattr(visits, name) if visits else None
+
+
+def _weight_kg(state: DeviceState, pet_id: int) -> float | None:
+    grams = _visit_value(state, pet_id, "last_weight")
+    return round(grams / 1000, 3) if grams else None
+
+
+# On each pet's own device: from the device's own verdict on each visit
+# (PET_POTTY_EVENT, sent when a recognised cat left) and the AI's weight
+# during the visit.
 PET_SENSORS: tuple[PetlibroPetSensorDescription, ...] = (
     PetlibroPetSensorDescription(
         key="last_visit",
         translation_key="pet_last_visit",
         device_class=SensorDeviceClass.TIMESTAMP,
-        value_fn=lambda state, pet: None,
+        value_fn=lambda state, pet: _last_visit(state, pet.id),
     ),
     PetlibroPetSensorDescription(
         key="visits_today",
         translation_key="pet_visits_today",
         state_class=SensorStateClass.TOTAL_INCREASING,
-        value_fn=lambda state, pet: None,
+        value_fn=lambda state, pet: state.visits_today(pet.id),
+    ),
+    PetlibroPetSensorDescription(
+        key="last_visit_duration",
+        translation_key="pet_last_visit_duration",
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.SECONDS,
+        value_fn=lambda state, pet: _visit_value(state, pet.id, "last_duration"),
     ),
     PetlibroPetSensorDescription(
         key="weight",
@@ -168,7 +193,7 @@ PET_SENSORS: tuple[PetlibroPetSensorDescription, ...] = (
         native_unit_of_measurement=UnitOfMass.KILOGRAMS,
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=2,
-        value_fn=lambda state, pet: None,
+        value_fn=lambda state, pet: _weight_kg(state, pet.id),
     ),
     PetlibroPetSensorDescription(
         key="recognition_features",

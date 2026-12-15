@@ -31,7 +31,9 @@ use the same protocol and can be added (see [Contributing](#contributing)).
 - **Recording visits (optional)**: a video of every visit, kept on your own
   disk or NAS for as many days as you like, in the media browser and in a
   visits card. No cloud, no subscription.
-- **Pets**: pets bound to the device in the app become their own devices.
+- **Pets**: pets bound to the device in the app become their own devices,
+  with visits today, last visit, its duration and the weight, from the
+  device's own recognition.
 - **Cloud relay (optional)**: keeps the app, notifications and cloud features
   working while the device talks only to your broker.
 - Several devices, also of the same model. Repair issues when a device goes
@@ -180,8 +182,14 @@ title: Litter box         # optional
 
 Pets bound to the device in the PETLIBRO app get their own devices under a
 *Pets* entry (the list comes from the cloud, so the relay must have been on
-once). Visit and weight sensors per pet are placeholders for now; recognition
-results are being worked on (see [docs/ideas.md](docs/ideas.md)).
+once). Choose reference photos for each pet in the app: the device then
+recognises the cats itself and reports which one it was after each visit.
+
+Per pet and device: *Last visit*, *Visits today* (from midnight, local
+time), *Last visit duration* and *Weight* (what the camera's AI weighed
+during the visit), and the number of reference features. Over all devices:
+*Last visit* and *Visits today*. Recorded videos are named after the cat
+too. Confirmed with a stuffed toy so far, not yet with real cats.
 
 ## Known limitations
 

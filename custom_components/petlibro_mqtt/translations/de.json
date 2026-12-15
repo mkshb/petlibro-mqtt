@@ -111,6 +111,9 @@
       "pet_visits_today": {
         "name": "Besuche heute ({device})"
       },
+      "pet_last_visit_duration": {
+        "name": "Dauer des letzten Besuchs ({device})"
+      },
       "pet_weight": {
         "name": "Gewicht ({device})"
       },

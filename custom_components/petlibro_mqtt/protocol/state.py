@@ -14,6 +14,7 @@ from typing import Any
 from .commands import STOP_PREFIX
 from .messages import Direction, Message
 from .pets import Pet
+from .visits import LATE_WEIGHT_MS, PetVisits, WeightLog, potty_event
 
 # Keys every payload carries. They are not device attributes.
 META_KEYS = frozenset({"cmd", "ts", "msgId", "seq", "code", "msg", "linkId"})
@@ -86,9 +87,27 @@ class DeviceState:
     # Pets bound to the device, from the cloud's PET_PROFILE_SERVICE. None
     # until the first list was seen.
     pets: tuple[Pet, ...] | None = None
+    # Visits per pet ID, from PET_POTTY_EVENT.
+    visits: dict[int, PetVisits] = field(default_factory=dict)
     # Seconds clock for the pause grace period. Not part of the state.
     clock: Callable[[], float] = field(
         default=time.monotonic, repr=False, compare=False
+    )
+    # Local day (YYYY-MM-DD) of a time in ms, for "visits today". The
+    # integration sets Home Assistant's time zone; UTC otherwise.
+    day_of: Callable[[int], str] = field(
+        default=lambda ms: time.strftime("%Y-%m-%d", time.gmtime(ms / 1000)),
+        repr=False,
+        compare=False,
+    )
+    # Seconds since the epoch, for "today". Not part of the state.
+    wall_clock: Callable[[], float] = field(
+        default=time.time, repr=False, compare=False
+    )
+    _weights: WeightLog = field(default_factory=WeightLog, repr=False, compare=False)
+    # The last visit (pet ID, start ms, duration s), for weights that come late.
+    _last_visit: tuple[int, int, int] | None = field(
+        default=None, repr=False, compare=False
     )
     _paused_since: float | None = field(default=None, repr=False, compare=False)
     # Set when an operation was stopped mid-run, until the grace period ends.
@@ -202,6 +221,12 @@ class DeviceState:
             case "AI_DETECTION_EVENTS":
                 if isinstance(payload.get("lowLitterStatus"), bool):
                     self.low_litter = payload["lowLitterStatus"]
+                self._weights.add_detections(payload)
+            case "PET_POTTY_EVENT":
+                self._apply_visit(payload)
+            case "DEVICE_WEIGHT_EVENT":
+                self._weights.add_scale(payload)
+                self._update_late_weight(payload)
         activity = self.activity
         if activity is Activity.PAUSED:
             if self._paused_since is None:
@@ -211,6 +236,43 @@ class DeviceState:
         if activity is not Activity.IDLE:
             self._stopped_at = None
         return self._fingerprint() != before
+
+    def _apply_visit(self, payload: dict[str, Any]) -> None:
+        if (event := potty_event(payload)) is None:
+            return
+        pet_id, start, duration = event
+        visits = self.visits.setdefault(pet_id, PetVisits())
+        if visits.last_start is not None and start <= visits.last_start:
+            return  # the same visit again, or an old one
+        visits.last_start = start
+        visits.last_duration = duration
+        visits.last_weight = self._weights.during(start, duration)
+        self._last_visit = (pet_id, start, duration)
+        day = self.day_of(start)
+        if visits.day == day:
+            visits.count += 1
+        else:
+            visits.day, visits.count = day, 1
+
+    def _update_late_weight(self, payload: dict[str, Any]) -> None:
+        """The scale's last series of a visit comes after PET_POTTY_EVENT."""
+        if self._last_visit is None:
+            return
+        pet_id, start, duration = self._last_visit
+        sent = payload.get("ts")
+        if not isinstance(sent, int) or sent > start + duration * 1000 + LATE_WEIGHT_MS:
+            self._last_visit = None
+            return
+        visits = self.visits.get(pet_id)
+        if visits is not None and visits.last_start == start:
+            visits.last_weight = self._weights.during(start, duration)
+
+    def visits_today(self, pet_id: int) -> int:
+        """Visits of the pet today (local day)."""
+        visits = self.visits.get(pet_id)
+        if visits is None or visits.day != self.day_of(int(self.wall_clock() * 1000)):
+            return 0
+        return visits.count
 
     def _apply_push(self, payload: dict[str, Any]) -> None:
         attrs = {k: v for k, v in payload.items() if k not in META_KEYS}
@@ -305,6 +367,7 @@ class DeviceState:
             self.last_action,
             self.last_action_end,
             self.last_clean,
+            repr({pet: v.as_dict() for pet, v in sorted(self.visits.items())}),
         )
 
     def as_dict(self) -> dict[str, Any]:
@@ -320,6 +383,7 @@ class DeviceState:
             "last_action_end": self.last_action_end,
             "last_clean": self.last_clean,
             "pets": None if self.pets is None else [pet.as_dict() for pet in self.pets],
+            "visits": {str(pet): v.as_dict() for pet, v in self.visits.items()},
         }
 
     @classmethod
@@ -342,6 +406,10 @@ class DeviceState:
             state.pets = tuple(
                 pet for pet in map(Pet.from_dict, pets) if pet is not None
             )
+        if isinstance(visits := data.get("visits"), dict):
+            for key, value in visits.items():
+                if str(key).isdigit() and (restored := PetVisits.from_dict(value)):
+                    state.visits[int(key)] = restored
         if state.activity is Activity.PAUSED:
             # Paused before the restart: no grace period, show it right away.
             state._paused_since = float("-inf")

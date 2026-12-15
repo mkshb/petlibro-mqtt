@@ -24,6 +24,7 @@ from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
 
 from custom_components.petlibro_mqtt import recorder as recorder_module
 from custom_components.petlibro_mqtt.const import (
@@ -203,6 +204,7 @@ async def test_visit_with_lead_in(
     await hass.async_block_till_done()
     assert hass.states.get(RECORDING).state == STATE_ON
     stream.play(3)
+    now_ms = int(dt_util.utcnow().timestamp() * 1000)
     async_fire_mqtt_message(
         hass,
         EVENT_POST,
@@ -221,7 +223,9 @@ async def test_visit_with_lead_in(
             {
                 "cmd": "DEVICE_WEIGHT_EVENT",
                 "msgId": "w1",
-                "tareValue": 50,
+                "execTime": now_ms - 3000,
+                "ts": now_ms,
+                "tareValue": 50.4,
                 "content": [{"weight": 52}, {"weight": 4100}, {"weight": 4090}],
             }
         ),
@@ -254,8 +258,8 @@ async def test_visit_with_lead_in(
     assert 7 <= meta["duration"] <= 9.5
     assert meta["detections"] == ["urination"]
     assert meta["pets"] == [{"id": 7, "name": "7"}]
-    # Scale peak minus tare, in grams.
-    assert meta["weight"] == 4050
+    # The scale's values during the clip, net of the tare: their median.
+    assert meta["weight"] == 4045
     folder = tmp_path / "luma-beef" / clip.day
     assert sorted(p.suffix for p in folder.iterdir()) == [".jpg", ".json", ".mp4"]
     assert (folder / f"{clip.stem}.jpg").read_bytes()[:2] == b"\xff\xd8"
@@ -307,8 +311,8 @@ async def test_camera_ai_starts_a_visit(
     # The device names the cat after the clip ended (PET_POTTY_EVENT).
     start_ms = int(clips[0].start.timestamp() * 1000) + 1500
     for msg_id, pet_id, when in (
-        ("p0", 2520682, start_ms - 600_000),
-        ("p1", 2520682, start_ms),
+        ("p0", 1000003, start_ms - 600_000),
+        ("p1", 1000003, start_ms),
     ):
         async_fire_mqtt_message(
             hass,
@@ -327,8 +331,8 @@ async def test_camera_ai_starts_a_visit(
         await hass.async_block_till_done(wait_background_tasks=True)
     clips = await hass.async_add_executor_job(recorder.store.clips)
     # Only the visit inside the clip counts; the one 10 minutes earlier not.
-    assert clips[0].meta["pets"] == [{"id": 2520682, "name": "2520682"}]
-    assert hass.states.get(LAST).attributes["pets"] == ["2520682"]
+    assert clips[0].meta["pets"] == [{"id": 1000003, "name": "1000003"}]
+    assert hass.states.get(LAST).attributes["pets"] == ["1000003"]
 
 
 async def test_nobody_steps_in(
