@@ -277,6 +277,7 @@ class _FakeConnection:
     def __init__(self, **kwargs: Any) -> None:
         self.on_message: Callable[[str, bytes], None] = kwargs["on_message"]
         self.on_status: Callable[[CloudStatus], None] = kwargs["on_status"]
+        self.client_id: str = kwargs["client_id"]
         self.address = None
         self.last_error = None
         _FakeConnection.instances.append(self)
@@ -307,7 +308,9 @@ async def test_broadcast_reaches_the_broker_once(
         "custom_components.petlibro_mqtt.relay.CloudConnection", _FakeConnection
     ):
         await _setup_all(hass, first)
-        relay_1, relay_2 = _FakeConnection.instances
+        # The entries start concurrently: find each relay by its serial.
+        relays = {relay.client_id: relay for relay in _FakeConnection.instances}
+        relay_1, relay_2 = relays[SERIAL], relays[SERIAL_2]
         mqtt_mock.async_publish.reset_mock()
         broadcast = f"dl/{MODEL}/device/broadcast/sub"
         payload = b'{"cmd":"BROADCAST_TEST","msgId":"b1"}'
