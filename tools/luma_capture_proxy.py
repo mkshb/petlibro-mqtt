@@ -1,17 +1,28 @@
 #!/usr/bin/env python3
-"""Plain-MQTT capture proxy for the PETLIBRO Luma (PLLB001).
+"""Plain-MQTT capture proxy for PETLIBRO devices (written for the Luma, PLLB001).
 
 The Luma falls back to unencrypted MQTT on 1883 when it cannot reach 8883.
-Point mqtt.us.petlibro.com at the host running this script and block the
-Luma from reaching the cloud on 8883. The Luma then connects here in clear
-text; this script forwards every packet to the real cloud and logs it.
+Point mqtt.us.petlibro.com at the host running this script (or redirect the
+device's port 1883 to it) and block the Luma from reaching the cloud on 8883.
+The Luma then connects here in clear text; this script forwards every packet
+to the real cloud and logs it. Devices that speak plain MQTT on 1883 anyway
+(some fountains) only need the redirect.
 
 No third-party packages. Python 3.9+.
 
-Outputs (next to this script):
-  luma_capture_<ts>.log    human-readable
-  luma_capture_<ts>.jsonl  one JSON record per MQTT PUBLISH (for parsing)
-  luma_capture_creds.txt   device MQTT username/password (0600), not printed
+Environment:
+  LUMA_SERIAL     serial number of the device, only shown in the log
+                  (optional; the device's CONNECT shows it as well)
+  CAPTURE_PORT    port to listen on (default 1883)
+  CAPTURE_DIR     folder for the outputs (default: next to this script)
+  CAPTURE_PREFIX  file name prefix (default luma_capture)
+  CLOUD_HOST      cloud broker to forward to (default mqtt.us.petlibro.com);
+                  the fixed addresses below are the fallback
+
+Outputs:
+  <prefix>_<ts>.log    human-readable
+  <prefix>_<ts>.jsonl  one JSON record per MQTT PUBLISH (for parsing)
+  <prefix>_creds.txt   device MQTT username/password (0600), not printed
 
 Stop with Ctrl-C.
 """
@@ -21,18 +32,20 @@ import contextlib
 from datetime import datetime
 import json
 import os
-import sys
+import socket
 import time
 
-LISTEN_PORT = 1883
+LISTEN_PORT = int(os.environ.get("CAPTURE_PORT", "1883"))
 CLOUD_PORT = 1883
-SERIAL = os.environ.get("LUMA_SERIAL", "")  # only proxy this device (required)
+SERIAL = os.environ.get("LUMA_SERIAL", "")
+CLOUD_HOST = os.environ.get("CLOUD_HOST", "mqtt.us.petlibro.com")
 # Real cloud endpoints (AWS Global Accelerator for mqtt.us.petlibro.com),
-# tried in order.
+# tried in order when CLOUD_HOST does not resolve.
 CLOUD_IPS = ["76.223.107.87", "3.33.173.119", "75.2.29.52", "13.248.160.32"]
 
 TS = datetime.now().strftime("%Y%m%d_%H%M%S")
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.environ.get("CAPTURE_DIR") or os.path.dirname(os.path.abspath(__file__))
+PREFIX = os.environ.get("CAPTURE_PREFIX", "luma_capture")
 LOG = JSONL = None  # opened in main()
 
 
@@ -140,7 +153,7 @@ def handle_packet(direction, hdr, body):
             both(f"[{now()}] CONNECT client={cid}")
             if user:
                 fd = os.open(
-                    os.path.join(HERE, "luma_capture_creds.txt"),
+                    os.path.join(HERE, f"{PREFIX}_creds.txt"),
                     os.O_WRONLY | os.O_CREAT | os.O_TRUNC,
                     0o600,
                 )
@@ -148,9 +161,12 @@ def handle_packet(direction, hdr, body):
                     fd, f"username={user}\npassword={pw}\nclientid={cid}\n".encode()
                 )
                 os.close(fd)
-                log(f"[{now()}] CONNECT creds written to luma_capture_creds.txt")
+                log(f"[{now()}] CONNECT creds written to {PREFIX}_creds.txt")
         except Exception as e:
             log(f"[{now()}] CONNECT parse error: {e}")
+    elif ptype == 2:  # CONNACK
+        code = body[1] if len(body) > 1 else None
+        both(f"[{now()}] CONNACK ({direction}) return code {code}")
     elif ptype == 8:  # SUBSCRIBE
         try:
             k = 2
@@ -191,7 +207,15 @@ async def handle_device(d_reader, d_writer):
     peer = d_writer.get_extra_info("peername")
     both(f"[{now()}] device connected from {peer}")
     cloud_r = cloud_w = None
-    for ip in CLOUD_IPS:
+    try:
+        infos = await asyncio.get_running_loop().getaddrinfo(
+            CLOUD_HOST, CLOUD_PORT, family=socket.AF_INET, type=socket.SOCK_STREAM
+        )
+        ips = list(dict.fromkeys(info[4][0] for info in infos))
+    except OSError as e:
+        log(f"[{now()}] resolving {CLOUD_HOST} failed: {e}")
+        ips = []
+    for ip in ips + [ip for ip in CLOUD_IPS if ip not in ips]:
         try:
             cloud_r, cloud_w = await asyncio.wait_for(
                 asyncio.open_connection(ip, CLOUD_PORT), timeout=8
@@ -213,19 +237,20 @@ async def handle_device(d_reader, d_writer):
 
 async def main():
     global LOG, JSONL
-    if not SERIAL:
-        sys.exit("Set LUMA_SERIAL to the serial number of the Luma to proxy.")
     with (
-        open(os.path.join(HERE, f"luma_capture_{TS}.log"), "w") as LOG,
-        open(os.path.join(HERE, f"luma_capture_{TS}.jsonl"), "w") as JSONL,
+        open(os.path.join(HERE, f"{PREFIX}_{TS}.log"), "w") as LOG,
+        open(os.path.join(HERE, f"{PREFIX}_{TS}.jsonl"), "w") as JSONL,
     ):
         await serve()
 
 
 async def serve():
     srv = await asyncio.start_server(handle_device, "0.0.0.0", LISTEN_PORT)
-    both(f"[{now()}] listening on 0.0.0.0:{LISTEN_PORT}, serial {SERIAL}")
-    both(f"[{now()}] logs: luma_capture_{TS}.log / .jsonl")
+    both(
+        f"[{now()}] listening on 0.0.0.0:{LISTEN_PORT}, "
+        f"serial {SERIAL or 'any'}, cloud {CLOUD_HOST}"
+    )
+    both(f"[{now()}] logs: {HERE}/{PREFIX}_{TS}.log / .jsonl")
     async with srv:
         await srv.serve_forever()
 
