@@ -473,6 +473,14 @@
     "cloud_session_conflict": {
       "title": "Cloud-Brücke für {name}: Eine andere Verbindung nutzt das Gerät",
       "description": "Die PETLIBRO-Cloud trennt die Verbindung der Brücke immer wieder kurz nach dem Aufbau. Die Cloud lässt pro Gerät nur eine Verbindung zu, also nutzt etwas anderes sie: meist das Gerät selbst, weil Port 8883 nicht gesperrt ist und es direkt mit der Cloud spricht, oder eine andere Brücke (z. B. eine Mosquitto-Brücke) für dieses Gerät läuft noch. Sperre 8883 für das Gerät oder beende die andere Brücke."
+    },
+    "recording_low_space": {
+      "title": "Besuche von {name} werden nicht aufgenommen: Speicher fast voll",
+      "description": "In {folder} sind nur noch {free} MB frei. Besuche von {name} werden nicht aufgenommen, solange weniger als {minimum} MB frei sind. Schaffe Platz, verkürze *Aufbewahren* oder setze *höchstens* (GB) in den Optionen des Geräts. Die Aufnahme startet danach von selbst wieder."
+    },
+    "recording_write_failed": {
+      "title": "Aufnahmen von {name} können nicht gespeichert werden",
+      "description": "Das Schreiben einer Aufnahme nach {folder} ist fehlgeschlagen: {error}. Prüfe, ob der Ordner (oder der Netzwerkspeicher) erreichbar und beschreibbar ist. Der Hinweis verschwindet, sobald die nächste Aufnahme gespeichert wurde."
     }
   }
 }

@@ -7,6 +7,8 @@ from datetime import date
 from fractions import Fraction
 import json
 from pathlib import Path
+import shutil
+import threading
 from unittest.mock import patch
 
 from PIL import Image
@@ -24,6 +26,7 @@ from homeassistant.components.media_source import (
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 
@@ -168,6 +171,10 @@ async def _setup(
 
 
 _MSG_IDS = iter(range(10**6))
+
+
+def shutil_usage(free: int) -> shutil._ntuple_diskusage:
+    return shutil._ntuple_diskusage(total=free * 2, used=free, free=free)
 
 
 def _push(hass: HomeAssistant, **fields) -> None:
@@ -663,3 +670,132 @@ async def test_clip_cut_off_by_a_restart(
     assert not part.exists()
     assert (part.parent / "201500.jpg").exists()
     assert entry.runtime_data.recorder.last_clip is not None
+
+
+class _BlockingFile:
+    """A file on a storage that hangs until released (a stalled NAS)."""
+
+    def __init__(self, path: Path, real_open) -> None:
+        self._file = real_open(path, "wb")
+        self.release = threading.Event()
+
+    def write(self, data: bytes) -> int:
+        self.release.wait(timeout=10)
+        return self._file.write(data)
+
+    def close(self) -> None:
+        self._file.close()
+
+
+async def test_stalled_storage_ends_the_clip_with_bounded_memory(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, tmp_path: Path, clock: Clock
+) -> None:
+    entry = await _setup(hass, tmp_path, record=False)
+    recorder = entry.runtime_data.recorder
+    files: list[_BlockingFile] = []
+    real_open = Path.open
+
+    def open_part(path: Path, mode: str = "r", *args, **kwargs):
+        if path.name.endswith(".part.ts") and "w" in mode:
+            files.append(_BlockingFile(path, real_open))
+            return files[-1]
+        return real_open(path, mode, *args, **kwargs)
+
+    with (
+        patch.object(recorder_module, "MAX_QUEUED_BYTES", 20_000),
+        patch.object(Path, "open", open_part),
+    ):
+        recorder.async_record_clip()
+        stream = FakeStream.instances[0]
+        stream.play(1)
+        # The writer opens its file in the background.
+        async with asyncio.timeout(5):
+            while not files:
+                await asyncio.sleep(0.01)
+        writer = recorder.recording.writer if recorder.recording else None
+        stream.play(10)
+        # The storage stalled: the clip ended instead of piling up video.
+        assert recorder.recording is None
+        assert writer is not None and writer.overflowed
+        assert writer._queued <= 20_000
+        files[0].release.set()
+        await asyncio.gather(*list(recorder._finishing))
+    clips = await hass.async_add_executor_job(recorder.store.clips)
+    assert len(clips) == 1
+
+
+async def test_lead_in_is_bounded_without_key_frames(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, tmp_path: Path
+) -> None:
+    entry = await _setup(hass, tmp_path)
+    recorder = entry.runtime_data.recorder
+    with patch.object(recorder_module, "LEAD_IN_MAX_BYTES", 5_000):
+        recorder._buffer(VideoFrame(b"k" * 1000, True, 1))
+        for index in range(20):
+            recorder._buffer(VideoFrame(b"p" * 1000, False, 2 + index))
+        # One key frame, then never another: nothing worth keeping.
+        assert not recorder._gops and recorder._gop_bytes == 0
+        for index in range(30):
+            recorder._buffer(VideoFrame(b"x" * 1000, index % 3 == 0, 100 + index))
+        assert recorder._gop_bytes <= 5_000
+        assert recorder._gop_bytes == sum(
+            len(frame.data) for gop in recorder._gops for frame in gop
+        )
+
+
+async def test_low_space_stops_recording_with_issue(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, tmp_path: Path, clock: Clock
+) -> None:
+    entry = await _setup(hass, tmp_path)
+    recorder = entry.runtime_data.recorder
+    issue_id = f"recording_low_space_{entry.entry_id}"
+    full = shutil_usage(free=100_000_000)
+    with patch.object(recorder_module.shutil, "disk_usage", return_value=full):
+        recorder._tick(None)
+        await hass.async_block_till_done(wait_background_tasks=True)
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is not None
+    _push(hass, petCloseState=True, weightPottyPetState=True)
+    await hass.async_block_till_done()
+    assert hass.states.get(RECORDING).state == STATE_OFF
+    # Space again: the notice goes, visits are recorded.
+    _push(hass, petCloseState=False, weightPottyPetState=False)
+    await hass.async_block_till_done()
+    clock.now += recorder_module.SPACE_CHECK_EVERY + 1
+    roomy = shutil_usage(free=50_000_000_000)
+    with patch.object(recorder_module.shutil, "disk_usage", return_value=roomy):
+        recorder._tick(None)
+        await hass.async_block_till_done(wait_background_tasks=True)
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None
+    _push(hass, petCloseState=True, weightPottyPetState=True)
+    await hass.async_block_till_done()
+    assert hass.states.get(RECORDING).state == STATE_ON
+
+
+async def test_write_failure_raises_issue_until_a_clip_is_saved(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, tmp_path: Path, clock: Clock
+) -> None:
+    entry = await _setup(hass, tmp_path, record=False)
+    recorder = entry.runtime_data.recorder
+    issue_id = f"recording_write_failed_{entry.entry_id}"
+    real_open = Path.open
+
+    def failing_open(path: Path, mode: str = "r", *args, **kwargs):
+        if path.name.endswith(".part.ts") and "w" in mode:
+            raise OSError(5, "Input/output error")
+        return real_open(path, mode, *args, **kwargs)
+
+    with patch.object(Path, "open", failing_open):
+        recorder.async_record_clip(3)
+        FakeStream.instances[0].play(3)
+        clock.now += 4
+        await _tick(hass, entry)
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, issue_id)
+    assert (
+        issue is not None
+        and "Input/output error" in issue.translation_placeholders["error"]
+    )
+    recorder.async_record_clip(3)
+    FakeStream.instances[0].play(3)
+    clock.now += 4
+    await _tick(hass, entry)
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None

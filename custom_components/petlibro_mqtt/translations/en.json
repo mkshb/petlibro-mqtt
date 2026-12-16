@@ -473,6 +473,14 @@
     "cloud_session_conflict": {
       "title": "Cloud relay for {name}: another connection uses the device",
       "description": "The PETLIBRO cloud keeps dropping the relay's connection shortly after it is made. The cloud accepts only one connection per device, so something else uses it: usually the device itself, because port 8883 is not blocked and it talks to the cloud directly, or another bridge (e.g. a Mosquitto bridge) for this device is still running. Block 8883 for the device or stop the other bridge."
+    },
+    "recording_low_space": {
+      "title": "Not recording visits of {name}: storage almost full",
+      "description": "Only {free} MB are free in {folder}. Visits of {name} are not recorded while less than {minimum} MB are free. Free up space, lower *Keep for* or set *at most* (GB) in the device's options. Recording starts again by itself."
+    },
+    "recording_write_failed": {
+      "title": "Cannot write recordings of {name}",
+      "description": "Writing a recording to {folder} failed: {error}. Check that the folder (or the network storage) is reachable and writable. This notice goes away after the next recording was saved."
     }
   }
 }

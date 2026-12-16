@@ -24,11 +24,13 @@ from datetime import datetime, timedelta, tzinfo
 import json
 import logging
 from pathlib import Path
+import shutil
 from statistics import median
 import time
 from typing import TYPE_CHECKING, Any, BinaryIO
 
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import (
     async_track_time_change,
     async_track_time_interval,
@@ -42,6 +44,7 @@ from .const import (
     CONF_RECORDING_KEEP_DAYS,
     CONF_RECORDING_MAX_GB,
     DEFAULT_KEEP_DAYS,
+    DOMAIN,
 )
 from .kalay.assembler import VideoFrame
 from .kalay.mpegts import MpegTsMuxer
@@ -78,6 +81,18 @@ TICK = timedelta(seconds=1)
 # The device names the cat in PET_POTTY_EVENT when it leaves; that can come
 # after the clip ended. The last clip takes it for this long.
 LATE_PET = 120.0
+# Memory limits (the camera sends about 10 MB a minute). Video waiting to be
+# written: when the storage is this far behind (a hanging NAS), the clip
+# stops taking frames and ends with what was written. Lead-in kept before a
+# visit, also when key frames stop coming.
+MAX_QUEUED_BYTES = 32 * 1024 * 1024
+LEAD_IN_MAX_BYTES = 16 * 1024 * 1024
+# No new clip while less is free in the recording folder; checked in the
+# executor this often.
+MIN_FREE_BYTES = 512 * 1024 * 1024
+SPACE_CHECK_EVERY = 60.0
+ISSUE_LOW_SPACE = "recording_low_space"
+ISSUE_WRITE_FAILED = "recording_write_failed"
 
 
 def _monotonic() -> float:
@@ -98,21 +113,33 @@ class ClipWriter:
         self._muxer = MpegTsMuxer()
         self._waiting = True
         self._queue: asyncio.Queue[bytes | None] = asyncio.Queue()
+        # Bytes in the queue; past MAX_QUEUED_BYTES the clip takes no more.
+        self._queued = 0
+        self.overflowed = False
         self._task = hass.async_create_background_task(
             self._async_run(hass, store, start), "petlibro_mqtt recording"
         )
 
     def add(self, frame: VideoFrame) -> None:
         """Add a frame; the clip starts at its first key frame."""
-        if self._task.done() or (self._waiting and not frame.keyframe):
+        if (
+            self._task.done()
+            or self.overflowed
+            or (self._waiting and not frame.keyframe)
+        ):
+            return
+        chunk = self._muxer.mux(frame.data, frame.keyframe, frame.timestamp_ms)
+        if self._queued + len(chunk) > MAX_QUEUED_BYTES:
+            # The storage does not keep up. Stop here rather than leave a gap
+            # in the middle of the video.
+            self.overflowed = True
             return
         if self._waiting:
             self.first_frame_at = dt_util.now()
         self._waiting = False
         self.frames += 1
-        self._queue.put_nowait(
-            self._muxer.mux(frame.data, frame.keyframe, frame.timestamp_ms)
-        )
+        self._queued += len(chunk)
+        self._queue.put_nowait(chunk)
 
     async def _async_run(
         self, hass: HomeAssistant, store: ClipStore, start: datetime
@@ -133,7 +160,9 @@ class ClipWriter:
                         done = True
                         break
                     chunks.append(more)
-                await hass.async_add_executor_job(file.write, b"".join(chunks))
+                data = b"".join(chunks)
+                await hass.async_add_executor_job(file.write, data)
+                self._queued -= len(data)
                 if done:
                     break
         finally:
@@ -214,6 +243,13 @@ class Recorder:
         self._unsubscribe: list[CALLBACK_TYPE] = []
         self._listeners: list[CALLBACK_TYPE] = []
         self._finishing: set[asyncio.Task[None]] = set()
+        # One clip is finished at a time: a slow storage must not pile up
+        # remux jobs.
+        self._finish_lock = asyncio.Lock()
+        self._gop_bytes = 0
+        self._low_space = False
+        self._space_checked: float | None = None
+        self._checking_space = False
         # The last finished clip and when it ended (monotonic), for late pets.
         self._last_finished: _Finished | None = None
 
@@ -258,6 +294,83 @@ class Recorder:
         self._disarm()
         if self._finishing:
             await asyncio.gather(*self._finishing, return_exceptions=True)
+        for issue in (ISSUE_LOW_SPACE, ISSUE_WRITE_FAILED):
+            ir.async_delete_issue(self.hass, DOMAIN, self._issue_id(issue))
+
+    # Storage
+
+    def _issue_id(self, issue: str) -> str:
+        return f"{issue}_{self.coordinator.config_entry.entry_id}"
+
+    @callback
+    def _async_set_issue(self, issue: str, active: bool, **placeholders: str) -> None:
+        if not active:
+            ir.async_delete_issue(self.hass, DOMAIN, self._issue_id(issue))
+            return
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            self._issue_id(issue),
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=issue,
+            translation_placeholders={
+                "name": self.coordinator.config_entry.title,
+                "folder": str(self.store.directory),
+                **placeholders,
+            },
+        )
+
+    def _free_bytes(self) -> int:
+        """Free bytes where the clips go (executor). The folder may not exist
+        yet: then its nearest existing parent."""
+        path = self.store.directory
+        while not path.exists() and path.parent != path:
+            path = path.parent
+        return shutil.disk_usage(path).free
+
+    async def _async_check_space(self) -> None:
+        """Note whether there is room for clips; a repair issue if not."""
+        self._checking_space = True
+        try:
+            free = await self.hass.async_add_executor_job(self._free_bytes)
+        except OSError as err:
+            # Unknown (e.g. the NAS is away): do not block on it, writing
+            # will tell.
+            _LOGGER.debug("Cannot read free space of %s: %s", self.store.directory, err)
+            return
+        finally:
+            self._checking_space = False
+            self._space_checked = _monotonic()
+        low = free < MIN_FREE_BYTES
+        if low and not self._low_space:
+            _LOGGER.warning(
+                "%s: only %d MB free in %s, not recording",
+                self.coordinator.display_name,
+                free // 1_000_000,
+                self.store.directory,
+            )
+        self._low_space = low
+        self._async_set_issue(
+            ISSUE_LOW_SPACE,
+            low,
+            free=str(free // 1_000_000),
+            minimum=str(MIN_FREE_BYTES // 1_000_000),
+        )
+
+    @callback
+    def _async_maybe_check_space(self) -> None:
+        if not self.enabled or self._checking_space:
+            return
+        if (
+            self._space_checked is not None
+            and _monotonic() - self._space_checked < SPACE_CHECK_EVERY
+        ):
+            return
+        self._checking_space = True
+        self.coordinator.config_entry.async_create_background_task(
+            self.hass, self._async_check_space(), "petlibro_mqtt free space"
+        )
 
     @callback
     def async_add_listener(self, listener: CALLBACK_TYPE) -> CALLBACK_TYPE:
@@ -389,28 +502,48 @@ class Recorder:
             self._buffer(frame)
             return
         recording.writer.add(frame)
+        if recording.writer.overflowed:
+            _LOGGER.warning(
+                "%s: the recording folder %s does not keep up, the clip ends early",
+                self.coordinator.display_name,
+                self.store.directory,
+            )
+            self._end()
+            return
         self._take_thumbnail(recording, frame)
         if frame.keyframe:
             recording.after = frame.data
 
+    def _drop_oldest_gop(self) -> None:
+        self._gop_bytes -= sum(len(f.data) for f in self._gops.popleft())
+
     def _buffer(self, frame: VideoFrame) -> None:
-        """Keep about LEAD_IN seconds, starting at a key frame."""
+        """Keep about LEAD_IN seconds, starting at a key frame, at most
+        LEAD_IN_MAX_BYTES."""
         if frame.keyframe:
             self._gops.append([frame])
         elif self._gops:
             self._gops[-1].append(frame)
         else:
             return
+        self._gop_bytes += len(frame.data)
+        if len(self._gops) == 1 and self._gop_bytes > LEAD_IN_MAX_BYTES:
+            # No key frame for a long time: nothing usable to keep.
+            self._gops.clear()
+            self._gop_bytes = 0
+            return
+        while len(self._gops) > 1 and self._gop_bytes > LEAD_IN_MAX_BYTES:
+            self._drop_oldest_gop()
         newest = frame.timestamp_ms
         if newest is None:
             while len(self._gops) > int(LEAD_IN) + 1:
-                self._gops.popleft()
+                self._drop_oldest_gop()
             return
         while len(self._gops) > 1:
             second = self._gops[1][0].timestamp_ms
             if second is None or newest - second < LEAD_IN * 1000:
                 break
-            self._gops.popleft()
+            self._drop_oldest_gop()
 
     def _buffered_seconds(self) -> float:
         if not self._gops:
@@ -437,6 +570,9 @@ class Recorder:
     # Clips
 
     def _begin(self, trigger: str) -> None:
+        if self._low_space:
+            _LOGGER.debug("%s: no room for a clip", self.coordinator.display_name)
+            return
         lead_in = self._buffered_seconds()
         start = dt_util.now() - timedelta(seconds=lead_in)
         newest = self._gops[-1][-1].timestamp_ms if self._gops else None
@@ -461,6 +597,7 @@ class Recorder:
                 if frame.keyframe:
                     recording.after = frame.data
         self._gops.clear()
+        self._gop_bytes = 0
         _LOGGER.debug(
             "%s: recording (%s, %.1f s lead-in)",
             self.coordinator.display_name,
@@ -491,6 +628,7 @@ class Recorder:
 
     @callback
     def _tick(self, _now: datetime) -> None:
+        self._async_maybe_check_space()
         now = _monotonic()
         if self.recording is not None:
             if not self._should_end(now):
@@ -519,6 +657,10 @@ class Recorder:
         self._notify()
 
     async def _async_finish(self, recording: _Recording) -> None:
+        async with self._finish_lock:
+            await self._async_finish_clip(recording)
+
+    async def _async_finish_clip(self, recording: _Recording) -> None:
         writer = recording.writer
         try:
             await writer.async_close()
@@ -529,7 +671,9 @@ class Recorder:
                 self.store.directory,
                 err,
             )
+            self._async_set_issue(ISSUE_WRITE_FAILED, True, error=str(err))
             return
+        self._async_set_issue(ISSUE_WRITE_FAILED, False)
         assert writer.day is not None and writer.stem is not None
         end = dt_util.now()
         start = recording.start

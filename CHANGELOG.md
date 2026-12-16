@@ -14,6 +14,11 @@
 
 ### Fixed
 
+- Recording visits can no longer fill Home Assistant's memory: video
+  waiting to be written is limited to 32 MB (a hanging NAS ends the clip
+  early with what was written), the lead-in to 16 MB, and clips are
+  finished one at a time. No new clip starts with less than 512 MB free;
+  repair notices for low space and for write errors.
 - Cloud relay: an action from the cloud that starts the drum is passed on
   only with a valid send time at most 120 s old and at most 30 s ahead; one
   without a send time, or far ahead, is dropped instead of run. This now

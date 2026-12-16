@@ -141,6 +141,11 @@ records a video of every visit, straight from the camera on your network:
   `allowlist_external_dirs`.
 - **Keep for** (default 30 days) and **at most** (GB, 0 = no limit): older
   videos are deleted every night, the oldest first above the size limit.
+- **Full or slow storage**: with less than 512 MB free in the folder no new
+  video starts, and a repair notice says so (it goes away by itself when
+  there is room again). If the storage falls behind (a hanging NAS), a video
+  ends early with what was written instead of filling the memory; if
+  writing fails, a repair notice stays until the next video was saved.
 - **Media browser** → *PETLIBRO* → device → day → visit.
 - Entities: *Recording* (on while recording), *Last recording* (when, with
   detections and pets as attributes) and the button *Record video* (30
