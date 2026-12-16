@@ -311,6 +311,26 @@ See [Checking it](docs/network-setup.md#checking-it) and
 Diagnostics (device page → *Download diagnostics*) leave out serial numbers,
 logins, addresses and tokens.
 
+## Removal and going back to the cloud
+
+1. Settings → Devices & services → *PETLIBRO MQTT (local)*: delete each
+   device entry and the *Pets* entry. Remove the cards from your dashboards.
+2. Remove the device's two router rules (block of 8883, redirect of 1883)
+   and power the device off and on: it connects to the PETLIBRO cloud
+   directly again, and the app works as before.
+3. On your broker, remove the device's login (and its ACL block).
+4. Recorded videos stay in the recording folder (`/media/petlibro` by
+   default); delete the folder if you do not want them.
+5. Remove the integration in HACS and restart Home Assistant.
+
+Nothing is changed on the device itself; its settings stay as they were.
+
+## Quality
+
+An internal self-assessment against Home Assistant's Integration Quality
+Scale (not an official rating) is in
+[docs/quality-scale.md](docs/quality-scale.md).
+
 ## How it works
 
 The device talks MQTT 3.1.1 to its broker on topics
