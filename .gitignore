@@ -13,3 +13,4 @@ __pycache__/
 .pytest_cache/
 .venv/
 .ruff_cache/
+node_modules/

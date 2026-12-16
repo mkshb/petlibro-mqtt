@@ -1,8 +1,8 @@
-"""Ship the Luma dashboard card with the integration.
+"""Ship the dashboard cards with the integration.
 
-The card in ``frontend/`` is served under ``/petlibro_mqtt/frontend/`` and
-added as a frontend module once per Home Assistant start, so no dashboard
-resource is needed.
+The cards in ``frontend/`` (built from ``frontend-src/`` in the repository)
+are served under ``/petlibro_mqtt/frontend/`` and added as frontend modules
+once per Home Assistant start, so no dashboard resource is needed.
 """
 
 from __future__ import annotations

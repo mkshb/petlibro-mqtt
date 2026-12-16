@@ -35,6 +35,10 @@
 - The visits card shows one day at a time (‹ › and a day list with the
   number of visits) and loads only that day, so it stays small and quick
   with many visits. The pet card asks only for its pet's recordings.
+- The cards are written in TypeScript now (`frontend-src/`), with type
+  checks and tests in CI; the shipped files are built from it and stay
+  readable. The visits card no longer adds its click handlers again when
+  its configuration changes (*Show more* jumped twice after an edit).
 - A 90-second explainer video of the network setup, linked from the README
   and the network guide (source and render script in `tools/explainer/`).
 - Odor control: the switch for keeping the odor control running after

@@ -1,0 +1,17 @@
+{
+  "name": "petlibro-mqtt-cards",
+  "private": true,
+  "description": "Source of the dashboard cards shipped with the PETLIBRO MQTT (local) integration",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "tsc --noEmit",
+    "test": "node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "jsdom": "29.1.1",
+    "typescript": "7.0.2"
+  }
+}

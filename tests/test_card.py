@@ -15,10 +15,12 @@ from custom_components.petlibro_mqtt.const import DOMAIN
 
 COMPONENT = Path(card.__file__).parent
 CARD_JS = COMPONENT / "frontend" / "petlibro-mqtt-luma-card.js"
+# The card's source; the shipped file is built from it (frontend-src/).
+CARD_TS = COMPONENT.parents[1] / "frontend-src" / "src" / "petlibro-mqtt-luma-card.ts"
 
 
 def _card_roles() -> dict[str, tuple[str, str]]:
-    source = CARD_JS.read_text(encoding="utf-8")
+    source = CARD_TS.read_text(encoding="utf-8")
     block = source.split("const ROLES = {", 1)[1].split("};", 1)[0]
     return {
         role: (domain, key)
@@ -87,8 +89,8 @@ async def test_setup_entry_registers_card(
 
 def test_card_tabs_use_known_roles() -> None:
     """Every row of the settings tabs names a role the card maps."""
-    source = CARD_JS.read_text(encoding="utf-8")
-    tabs = source.split("const TABS = {", 1)[1].split("\n};", 1)[0]
+    source = CARD_TS.read_text(encoding="utf-8")
+    tabs = re.split(r"const TABS\b[^=]*= \{", source, maxsplit=1)[1].split("\n};", 1)[0]
     rows = re.findall(r'\["(\w+)", "(?:toggle|select|number|time)"', tabs)
     assert len(rows) > 25
     assert set(rows) <= set(_card_roles())

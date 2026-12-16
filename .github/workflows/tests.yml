@@ -21,3 +21,26 @@ jobs:
           ruff format --check .
       - name: Pytest
         run: pytest -q
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend-src
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend-src/package-lock.json
+      - name: Install
+        run: npm ci
+      - name: Type check
+        run: npm run check
+      - name: Build
+        run: npm run build
+      - name: Built cards match the source
+        run: git diff --exit-code -- ../custom_components/petlibro_mqtt/frontend
+      - name: Test
+        run: npm test

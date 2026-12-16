@@ -322,9 +322,26 @@ python3 -m venv .venv
 .venv/bin/ruff check .
 ```
 
+The dashboard cards are written in TypeScript in `frontend-src/` and built
+into `custom_components/petlibro_mqtt/frontend/` (one readable file per
+card, no runtime dependencies). The built files are committed, so HACS
+installs need no build. After changing a card (Node.js 20 or later):
+
+```
+cd frontend-src
+npm ci
+npm run check   # type check
+npm run build   # writes the cards into the integration
+npm test        # the built cards in jsdom
+```
+
+Commit the built files with the source: CI rebuilds them and fails if they
+differ.
+
 | Path | Content |
 |---|---|
-| `custom_components/petlibro_mqtt/` | the integration (`protocol/` and `kalay/` have no Home Assistant imports) |
+| `custom_components/petlibro_mqtt/` | the integration (`protocol/` and `kalay/` have no Home Assistant imports); `frontend/` holds the built cards |
+| `frontend-src/` | TypeScript source and tests of the dashboard cards |
 | `docs/` | network setup, architecture, protocol, camera, cloud API notes, ideas |
 | `docs/examples/` | one sanitized example per message type |
 | `tests/` | pytest suite with sanitized captures in `tests/fixtures/` |
