@@ -18,6 +18,7 @@ from custom_components.petlibro_mqtt import cloud_mqtt
 from custom_components.petlibro_mqtt.cloud_mqtt import (
     CLOUD_ADDRESSES,
     CLOUD_HOST,
+    MAX_QUEUED_MESSAGES,
     CertificateMismatchError,
     CloudConnection,
     CloudStatus,
@@ -244,3 +245,44 @@ def test_publish_only_when_connected() -> None:
     client.publish.return_value.rc = 0
     assert connection.publish("t", b"x") is True
     client.publish.assert_called_once_with("t", b"x", qos=1)
+
+
+def test_refused_subscription_is_reported() -> None:
+    connection, statuses, client = _connection()
+    connection._client = MagicMock()
+    client.subscribe.return_value = (0, 42)
+    connection._handle_connect(client, None, None, ReasonCode(2, identifier=0), None)
+    connection._handle_subscribe(
+        client,
+        None,
+        42,
+        [ReasonCode(9, identifier=1), ReasonCode(9, identifier=0x80)],
+        None,
+    )
+    assert connection.refused_subscriptions == ["b/sub"]
+    assert connection._client.last_error == "subscriptions refused: b/sub"
+    # A SUBACK for something else is not ours.
+    connection._handle_subscribe(
+        client, None, 7, [ReasonCode(9, identifier=0x80)] * 2, None
+    )
+    assert connection.refused_subscriptions == ["b/sub"]
+
+
+def test_nothing_after_stop() -> None:
+    """Callbacks paho's thread still makes after stop() change nothing."""
+    received: list = []
+    connection, statuses, client = _connection()
+    connection._on_message = lambda *args: received.append(args)
+    connection._client = MagicMock()
+    connection.stop()
+    connection._handle_connect(client, None, None, ReasonCode(2, identifier=0), None)
+    message = MagicMock(topic="a/sub", payload=b"x")
+    connection._handle_message(client, None, message)
+    connection._handle_connect_fail(client, None)
+    assert statuses == [] and received == []
+    client.subscribe.assert_not_called()
+
+
+def test_paho_queue_is_bounded() -> None:
+    connection, _, _ = _connection()
+    assert connection._client._max_queued_messages == MAX_QUEUED_MESSAGES

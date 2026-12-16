@@ -78,8 +78,10 @@ def scrub(value, key=None, pets=None):
     if isinstance(value, dict):
         out = {}
         for k, v in value.items():
-            if k == "name" and isinstance(v, str) and (
-                "embeddings" in value or "petId" in value
+            if (
+                k == "name"
+                and isinstance(v, str)
+                and ("embeddings" in value or "petId" in value)
             ):
                 # A pet's name: a stand-in, the same for the same name.
                 out[k] = pets.setdefault(v, f"Pet {len(pets) + 1}")

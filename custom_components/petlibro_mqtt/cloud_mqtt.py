@@ -58,6 +58,9 @@ CLOUD_KEY_PINS = ("e+9asAun0ExCILkD6MOE2K82Q6bY/35s9lo+ez7TZ/Q=",)
 KEEPALIVE = 100  # seconds, like the device
 CONNECT_TIMEOUT = 10  # seconds
 RECONNECT_MIN_DELAY = 1  # seconds
+# Device messages paho may hold for the cloud while it waits for acks; more
+# are dropped (counted by the relay) instead of piling up.
+MAX_QUEUED_MESSAGES = 200
 RECONNECT_MAX_DELAY = 120  # seconds
 
 # Refusals that do not go away by retrying. paho maps the MQTT 3.1.1 CONNACK
@@ -249,12 +252,16 @@ class CloudConnection:
         client = _PinnedClient(client_id, host, tuple(pins))
         client.username_pw_set(username, password)
         client.reconnect_delay_set(RECONNECT_MIN_DELAY, RECONNECT_MAX_DELAY)
+        client.max_queued_messages_set(MAX_QUEUED_MESSAGES)
         client.enable_logger(_LOGGER)
         client.on_connect = self._handle_connect
         client.on_connect_fail = self._handle_connect_fail
         client.on_disconnect = self._handle_disconnect
         client.on_message = self._handle_message
+        client.on_subscribe = self._handle_subscribe
         self._client = client
+        self.refused_subscriptions: list[str] = []
+        self._subscribe_mid: int | None = None
 
     @property
     def address(self) -> str | None:
@@ -286,6 +293,8 @@ class CloudConnection:
         return info.rc == 0
 
     def _set_status(self, status: CloudStatus) -> None:
+        if self._stopped and status is not CloudStatus.DISCONNECTED:
+            return
         if status is not self.status:
             self.status = status
             self._on_status(status)
@@ -298,6 +307,8 @@ class CloudConnection:
         reason: ReasonCode,
         _properties: Properties | None,
     ) -> None:
+        if self._stopped:
+            return
         if reason.is_failure:
             self._client.last_error = f"connection refused: {reason}"
             if reason.value in _LOGIN_REFUSED:
@@ -313,8 +324,32 @@ class CloudConnection:
         _LOGGER.info("Connected to the cloud broker at %s", self._client.address)
         for topic in self._unsubscriptions:
             client.unsubscribe(topic)
-        client.subscribe([(topic, 1) for topic in self._subscriptions])
+        result = client.subscribe([(topic, 1) for topic in self._subscriptions])
+        # paho returns (rc, mid); the SUBACK carries the same mid.
+        self._subscribe_mid = result[1] if isinstance(result, tuple) else None
         self._set_status(CloudStatus.CONNECTED)
+
+    def _handle_subscribe(
+        self,
+        _client: Client,
+        _userdata: Any,
+        mid: int,
+        reason_codes: list[ReasonCode],
+        _properties: Properties | None,
+    ) -> None:
+        """Note subscriptions the cloud refused (SUBACK 0x80): their messages
+        never arrive, though the connection is up."""
+        if self._stopped or mid != self._subscribe_mid:
+            return
+        refused = [
+            topic
+            for topic, code in zip(self._subscriptions, reason_codes, strict=False)
+            if code.is_failure
+        ]
+        self.refused_subscriptions = refused
+        if refused:
+            self._client.last_error = f"subscriptions refused: {', '.join(refused)}"
+            _LOGGER.warning("Cloud broker refused subscriptions: %s", refused)
 
     def _handle_connect_fail(self, _client: Client, _userdata: Any) -> None:
         if self._stopped:
@@ -341,4 +376,6 @@ class CloudConnection:
     def _handle_message(
         self, _client: Client, _userdata: Any, message: MQTTMessage
     ) -> None:
+        if self._stopped:
+            return
         self._on_message(message.topic, bytes(message.payload))

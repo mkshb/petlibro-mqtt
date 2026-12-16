@@ -135,6 +135,7 @@ class CloudRelay:
         self._short_connections: deque[datetime] = deque()
         self._conflict_issue = False
         self._cancel_stable_check: CALLBACK_TYPE | None = None
+        self._stopped = False
 
     @property
     def cloud_connected(self) -> bool:
@@ -185,6 +186,8 @@ class CloudRelay:
 
     async def async_stop(self) -> None:
         """Stop forwarding and disconnect from the cloud."""
+        # From here nothing paho's thread still hands over is acted on.
+        self._stopped = True
         if self._unsubscribe:
             self._unsubscribe()
             self._unsubscribe = None
@@ -214,6 +217,8 @@ class CloudRelay:
 
     def _message_from_cloud(self, topic: str, payload: bytes) -> None:
         """Called from the network thread."""
+        if self._stopped:
+            return
         if topic not in self._downlink:
             # A persistent session can still carry subscriptions the device
             # made itself, e.g. device/ota/sub. Never pass those on.
@@ -223,6 +228,8 @@ class CloudRelay:
 
     @callback
     def _async_publish_local(self, topic: str, payload: bytes) -> None:
+        if self._stopped:
+            return
         if topic == self._broadcast and not async_get_hub(self.hass).is_new_broadcast(
             topic, payload
         ):
@@ -290,12 +297,14 @@ class CloudRelay:
             _LOGGER.debug("Could not relay %s to the device: %s", topic, err)
 
     def _status_from_cloud(self, status: CloudStatus) -> None:
+        if self._stopped:
+            return
         """Called from the network thread (and once from start())."""
         self.hass.loop.call_soon_threadsafe(self._async_set_status, status)
 
     @callback
     def _async_set_status(self, status: CloudStatus) -> None:
-        if status is self.status:
+        if self._stopped or status is self.status:
             return
         now = dt_util.utcnow()
         if (
@@ -378,4 +387,7 @@ class CloudRelay:
             "dropped_count": self.dropped_count,
             "stale_action_count": self.stale_action_count,
             "short_connections": len(self._short_connections),
+            "refused_subscriptions": len(
+                getattr(self._connection, "refused_subscriptions", ()) or ()
+            ),
         }

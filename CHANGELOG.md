@@ -26,6 +26,11 @@
 
 ### Fixed
 
+- Cloud relay: subscriptions the cloud refuses are reported (log, last
+  error, diagnostics) instead of a relay that looks connected but receives
+  nothing; device messages waiting for the cloud are limited to 200; and
+  nothing paho's thread still hands over after an unload (a status, a
+  message) creates repair issues or sends to the device.
 - Camera: when no new picture can be had, the last one stands in for at
   most 10 minutes instead of for ever; while a session runs (live view or a
   recording) the picture comes from it instead of a second session to the

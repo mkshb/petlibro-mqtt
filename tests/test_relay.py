@@ -496,3 +496,20 @@ async def test_long_connections_are_no_conflict(
         await hass.async_block_till_done()
     issue_id = f"cloud_session_conflict_{relay_entry.entry_id}"
     assert issue_registry.async_get_issue(DOMAIN, issue_id) is None
+
+
+async def test_nothing_from_the_cloud_after_unload(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, relay_entry: MockConfigEntry
+) -> None:
+    """Late callbacks from paho's thread create no issue and send nothing."""
+    connection = await _setup(hass, relay_entry)
+    assert await hass.config_entries.async_unload(relay_entry.entry_id)
+    await hass.async_block_till_done()
+    mqtt_mock.async_publish.reset_mock()
+    connection.on_status(CloudStatus.AUTH_FAILED)
+    await hass.async_add_executor_job(
+        connection.on_message, NTP_SUB, b'{"cmd":"NTP","msgId":"late"}'
+    )
+    await hass.async_block_till_done()
+    assert mqtt_mock.async_publish.call_count == 0
+    assert not ir.async_get(hass).issues
