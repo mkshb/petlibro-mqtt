@@ -177,11 +177,21 @@ class PetlibroMqttPetCard extends HTMLElement {
     return id ? this._hass?.states[id] : undefined;
   }
 
-  // "Weight (Luma)" → "Luma": the device a per-device sensor belongs to.
+  // The litter box a per-device sensor belongs to: its device ID, which the
+  // integration gives as an attribute. Names are only a fallback (older
+  // versions): users rename devices and entities, and two can be alike.
   private _source(entityId: string): string {
-    const name = this._hass?.states[entityId]?.attributes?.friendly_name || "";
-    const match = name.match(/\(([^()]+)\)\s*$/);
+    const state = this._hass?.states[entityId];
+    const device = state?.attributes?.source_device_id;
+    if (typeof device === "string" && device) return device;
+    const match = (state?.attributes?.friendly_name || "").match(/\(([^()]+)\)\s*$/);
     return match?.[1] ?? "";
+  }
+
+  // The name to show for a source: the device's name, as the user set it.
+  private _sourceName(source: string): string {
+    const device = this._hass?.devices?.[source];
+    return device ? device.name_by_user || device.name || source : source;
   }
 
   // The litter box of the latest visit; its sensors give weight and duration.
@@ -295,7 +305,7 @@ class PetlibroMqttPetCard extends HTMLElement {
     const latest = this._latestSource;
     const last = this._st("pet_summary_last_visit");
     const sub = last && Number.isFinite(Date.parse(last.state))
-      ? `${t.lastVisit.replace("{t}", relativeTime(last.state, this._lang))}${latest?.source && this._byKey("pet_last_visit").length > 1 ? ` · ${t.via.replace("{d}", latest.source)}` : ""}`
+      ? `${t.lastVisit.replace("{t}", relativeTime(last.state, this._lang))}${latest?.source && this._byKey("pet_last_visit").length > 1 ? ` · ${t.via.replace("{d}", this._sourceName(latest.source))}` : ""}`
       : t.noVisit;
     const weight = this._num(this._st("pet_weight", latest?.source));
     const left = this._num(this._st("pet_last_visit_waste", latest?.source));

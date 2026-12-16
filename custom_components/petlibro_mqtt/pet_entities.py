@@ -353,6 +353,15 @@ class PetSourceSensor(PetEntity):
         coordinator, pet = source
         return self.entity_description.value_fn(coordinator.data, pet)
 
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """The litter box this value comes from (its device ID): cards match
+        the sensors of one device by it, not by names, which users change."""
+        coordinator = self.hub.coordinators.get(self._entry_id)
+        if coordinator is None:
+            return None
+        return {"source_device_id": coordinator.device_id}
+
 
 class PetSummarySensor(PetEntity):
     """A pet sensor combined over every device that knows the pet."""

@@ -34,6 +34,11 @@
 
 ### Fixed
 
+- Pet card: the values of each litter box (weight, grams, "on ...") are
+  matched by the device, not by names. Renamed devices or entities, or two
+  litter boxes with the same name, mixed them up; the card now also shows
+  the name you gave the device. The per-device pet sensors carry the
+  attribute `source_device_id` for this.
 - Cloud relay: subscriptions the cloud refuses are reported (log, last
   error, diagnostics) instead of a relay that looks connected but receives
   nothing; device messages waiting for the cloud are limited to 200; and

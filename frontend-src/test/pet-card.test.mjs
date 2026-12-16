@@ -91,3 +91,20 @@ test("the editor offers the pets and drops a cleared picture", async () => {
   form.dispatchEvent(new window.CustomEvent("value-changed", { detail: { value: { device_id: PET, media: { media_content_id: "" }, name: "" } } }));
   assert.deepEqual(plain(config), { device_id: PET });
 });
+
+test("two litter boxes with the same name: matched by device, shown by the user's name", async () => {
+  const window = loadCard("pet");
+  const hass = hassWithPet();
+  hass.devices.box2 = { id: "box2", name: "Luma", name_by_user: "Upstairs" };
+  hass.devices.dev1 = { id: "dev1", name: "Luma" };
+  const per = (key, id, state, device) =>
+    hass.add(id, state, { key, device: PET, attributes: { friendly_name: `Mia ${key} (Luma)`, source_device_id: device } });
+  per("pet_last_visit", "sensor.mia_last_visit_luma", iso(NOW - 3600e3), "dev1");
+  per("pet_weight", "sensor.mia_weight_luma", "4.31", "dev1");
+  per("pet_last_visit", "sensor.mia_last_visit_luma_2", iso(NOW - 10 * 60e3), "box2");
+  per("pet_weight", "sensor.mia_weight_luma_2", "4.12", "box2");
+  const card = await mount(window, "pet", { device_id: PET }, hass);
+  // The latest visit was upstairs: its weight, and its (user given) name.
+  assert.equal(texts(card, ".facts .v")[0], "4.12 kg");
+  assert.match($(card, ".sub").textContent, /on Upstairs$/);
+});
