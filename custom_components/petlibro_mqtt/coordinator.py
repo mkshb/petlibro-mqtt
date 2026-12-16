@@ -114,6 +114,7 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
         # The state is live once the device was heard since this start; until
         # then it is the saved one, possibly old.
         self._live = False
+        self._mqtt_connected = True
         # One start action at a time; stops never wait for it.
         self._start_lock = asyncio.Lock()
         self._external_sets: OrderedDict[str, dict[str, Any]] = OrderedDict()
@@ -239,7 +240,8 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
                 self.hass, self._async_mqtt_connection_changed
             )
         )
-        if mqtt.is_connected(self.hass):
+        self._mqtt_connected = mqtt.is_connected(self.hass)
+        if self._mqtt_connected:
             self._async_request_state()
 
     async def async_stop(self) -> None:
@@ -425,8 +427,18 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
 
     @callback
     def _async_mqtt_connection_changed(self, connected: bool) -> None:
+        was_connected, self._mqtt_connected = self._mqtt_connected, connected
         if connected:
-            self._async_request_state()
+            # After an outage the state may be old: ask now, not throttled.
+            self._async_request_state(force=not was_connected)
+            return
+        # Without the broker nothing from the device can arrive: offline now,
+        # not after OFFLINE_AFTER, and live only after the next message.
+        self._live = False
+        if self._online:
+            _LOGGER.info("%s: MQTT broker connection lost", self.display_name)
+            self._online = False
+            self.async_update_listeners()
 
     @callback
     def _async_message_received(self, msg: mqtt.ReceiveMessage) -> None:
@@ -465,6 +477,7 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
         was_online = self._online
         self._online = True
         if not was_online:
+            _LOGGER.debug("%s: online", self.display_name)
             self._async_request_state()
         # Only the first reply to a command counts (see parse_reply).
         if (
@@ -513,6 +526,12 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
     def _async_check_online(self, _now: datetime) -> None:
         online = self._compute_online()
         if online != self._online:
+            if not online:
+                _LOGGER.info(
+                    "%s: offline, not heard from for %d s",
+                    self.display_name,
+                    OFFLINE_AFTER.total_seconds(),
+                )
             self._online = online
             self.async_update_listeners()
         heard = max(self.last_seen or self._started_at, self._started_at)
@@ -549,8 +568,12 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
         )
 
     def _compute_online(self) -> bool:
+        """Heard from recently, since this start and since the broker came
+        back: a saved last_seen alone does not make the device online."""
         return (
-            self.last_seen is not None
+            self._live
+            and self._mqtt_connected
+            and self.last_seen is not None
             and dt_util.utcnow() - self.last_seen < OFFLINE_AFTER
         )
 

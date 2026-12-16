@@ -17,7 +17,7 @@ from pytest_homeassistant_custom_component.common import (
 from pytest_homeassistant_custom_component.typing import MqttMockHAClient
 
 from homeassistant.components.button import DOMAIN as BUTTON_DOMAIN, SERVICE_PRESS
-from homeassistant.const import ATTR_ENTITY_ID
+from homeassistant.const import ATTR_ENTITY_ID, STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 
@@ -184,13 +184,17 @@ async def test_start_refused_without_current_state(
     await _setup(hass, config_entry)
     assert await hass.config_entries.async_reload(config_entry.entry_id)
     await hass.async_block_till_done()
+    # Not heard from since the reload: the buttons are unavailable, and the
+    # coordinator (cards, automations through it) refuses a start too.
+    assert hass.states.get("button.luma_clean").state == STATE_UNAVAILABLE
+    coordinator = config_entry.runtime_data
     sent = _device(hass, mqtt_mock, iter([0, 0, 0]))
     with pytest.raises(HomeAssistantError) as err:
-        await _press(hass, "button.luma_clean")
+        await coordinator.async_execute("CLEAN")
     assert err.value.translation_key == "state_unknown"
     assert _actions(sent) == []
     # A stop is still tried, with every STOP_* (the saved action may be old).
-    await _press(hass, "button.luma_cancel_current_operation")
+    await coordinator.async_cancel()
     assert _actions(sent) == ["STOP_CLEAN"]
     # Once the device is heard from, the start works.
     _push(hass, rssi=-50)

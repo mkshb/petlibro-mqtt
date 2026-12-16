@@ -114,7 +114,9 @@ custom_components/petlibro_mqtt/
   config_flow.py       MQTT discovery + manual (model, serial), options
   coordinator.py       subscribes dl/<model>/<SN>/device/+/post, keeps the
                        state, saves it (Store) so values survive a restart,
-                       online = a message within the last 5 min; answers
+                       online = the broker is connected and a message came
+                       within the last 5 min, since this start (the saved
+                       state alone is not live); answers
                        the device's time request when the cloud does not
   relay.py             optional cloud relay: local broker <-> cloud, status,
                        repair issues
@@ -182,6 +184,13 @@ Lumas, two fountains):
 
 - One config entry per device (unique ID = serial number). Subscriptions,
   commands, saved state, repair issues and diagnostics are per entry.
+- Availability: entities with live values are unavailable while the device
+  is offline, also right after a restart until the device was heard (it
+  answers the state request within a second) and at once when the MQTT
+  broker connection drops. Values that stay true offline (last cleaning,
+  filter date, last visit, its duration, weight and grams, the pet list) keep
+  showing the saved value. After the broker comes back the state is
+  requested at once.
 - Start actions (clean, level, empty) are checked in the coordinator, so the
   check holds for buttons, cards and automations alike: the state must be
   live (online and heard from since this start, not only the saved state),

@@ -14,6 +14,12 @@
 
 ### Fixed
 
+- The device is offline at once when the connection to the MQTT broker
+  drops, and after a restart only once it was heard from again: saved values
+  no longer look live. Values that stay true while offline (last cleaning,
+  filter date, last visit, its duration, weight and grams, the pet list) stay
+  available with their saved value. After the broker comes back the state is
+  requested at once.
 - Recording visits can no longer fill Home Assistant's memory: video
   waiting to be written is limited to 32 MB (a hanging NAS ends the clip
   early with what was written), the lead-in to 16 MB, and clips are

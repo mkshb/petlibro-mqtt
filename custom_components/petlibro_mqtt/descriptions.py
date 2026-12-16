@@ -29,6 +29,9 @@ class PetlibroSensorDescription(SensorEntityDescription):
 
     value_fn: Callable[[DeviceState], StateType | datetime]
     attributes_fn: Callable[[DeviceState], dict[str, Any] | None] | None = None
+    # A value that stays true while the device is offline (a past event, a
+    # date), shown then too; others are live values only.
+    available_offline: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -36,6 +39,8 @@ class PetlibroPetSensorDescription(SensorEntityDescription):
     """A sensor about one pet, shown on the pet's own device."""
 
     value_fn: Callable[[DeviceState, Pet], StateType | datetime]
+    # See PetlibroSensorDescription.
+    available_offline: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)

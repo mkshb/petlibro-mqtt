@@ -36,5 +36,8 @@ class PetlibroEntity(CoordinatorEntity[PetlibroCoordinator]):
 
     @property
     def available(self) -> bool:
-        """Unavailable while the device is offline."""
-        return self.coordinator.online
+        """Unavailable while the device is offline, except values that stay
+        true then (a past event, a date)."""
+        return self.coordinator.online or getattr(
+            self.entity_description, "available_offline", False
+        )

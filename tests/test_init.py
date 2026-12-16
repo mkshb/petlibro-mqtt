@@ -211,10 +211,51 @@ async def test_state_survives_reload(
     assert await hass.config_entries.async_reload(config_entry.entry_id)
     await hass.async_block_till_done()
 
-    # Seen a moment ago, so online right away with the saved values.
-    assert hass.states.get("sensor.luma_activity").state == "idle"
+    # The saved state is not live: live values wait for the device, values
+    # that stay true offline (a date) show the saved value at once.
+    assert hass.states.get("sensor.luma_activity").state == STATE_UNAVAILABLE
+    assert hass.states.get("binary_sensor.luma_door").state == STATE_UNAVAILABLE
+    assert hass.states.get("binary_sensor.luma_connectivity").state == STATE_OFF
     assert hass.states.get("sensor.luma_last_cleaning").state == last_clean
+    # The first message from the device: everything live again.
+    async_fire_mqtt_message(
+        hass,
+        f"dl/{MODEL}/{SERIAL}/device/heart/post",
+        json.dumps({"cmd": "HEARTBEAT", "msgId": "after-reload", "rssi": -40}),
+    )
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.luma_activity").state == "idle"
     assert hass.states.get("binary_sensor.luma_door").state == STATE_OFF
+
+
+async def test_broker_loss_makes_the_device_offline_at_once(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, config_entry: MockConfigEntry
+) -> None:
+    await _setup(hass, config_entry)
+    await _replay(hass)
+    last_clean = hass.states.get("sensor.luma_last_cleaning").state
+    assert hass.states.get("binary_sensor.luma_connectivity").state == STATE_ON
+    coordinator = config_entry.runtime_data
+    coordinator._async_mqtt_connection_changed(False)
+    await hass.async_block_till_done()
+    assert hass.states.get("binary_sensor.luma_connectivity").state == STATE_OFF
+    assert hass.states.get("sensor.luma_activity").state == STATE_UNAVAILABLE
+    assert hass.states.get("sensor.luma_last_cleaning").state == last_clean
+    assert not coordinator.live
+    # Back: a state request goes out; online with the next message.
+    mqtt_mock.async_publish.reset_mock()
+    coordinator._async_mqtt_connection_changed(True)
+    await hass.async_block_till_done()
+    topics = [call.args[0] for call in mqtt_mock.async_publish.call_args_list]
+    assert f"dl/{MODEL}/{SERIAL}/device/service/sub" in topics
+    assert hass.states.get("binary_sensor.luma_connectivity").state == STATE_OFF
+    async_fire_mqtt_message(
+        hass,
+        f"dl/{MODEL}/{SERIAL}/device/heart/post",
+        json.dumps({"cmd": "HEARTBEAT", "msgId": "back", "rssi": -40}),
+    )
+    await hass.async_block_till_done()
+    assert hass.states.get("binary_sensor.luma_connectivity").state == STATE_ON
 
 
 async def test_unload(

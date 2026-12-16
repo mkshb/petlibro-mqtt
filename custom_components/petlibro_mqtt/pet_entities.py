@@ -54,6 +54,7 @@ class PetSummaryDescription(SensorEntityDescription):
 
     source_key: str
     combine: Callable[[list[Any]], StateType | datetime]
+    available_offline: bool = False
 
 
 PET_SUMMARY_SENSORS: tuple[PetSummaryDescription, ...] = (
@@ -63,6 +64,7 @@ PET_SUMMARY_SENSORS: tuple[PetSummaryDescription, ...] = (
         device_class=SensorDeviceClass.TIMESTAMP,
         source_key="last_visit",
         combine=max,
+        available_offline=True,
     ),
     PetSummaryDescription(
         key="visits_today",
@@ -328,9 +330,12 @@ class PetSourceSensor(PetEntity):
 
     @property
     def available(self) -> bool:
-        """Available while the device is loaded, online and knows the pet."""
+        """Available while the device is loaded and knows the pet, and is
+        online unless the value stays true offline (the last visit)."""
         source = self._source
-        return source is not None and source[0].online
+        return source is not None and (
+            source[0].online or self.entity_description.available_offline
+        )
 
     @property
     def native_value(self) -> StateType | datetime:
@@ -356,8 +361,12 @@ class PetSummarySensor(PetEntity):
 
     @property
     def available(self) -> bool:
-        """Available while at least one device that knows the pet is online."""
-        return any(source.online for source in self.hub.sources(self.pet_id))
+        """Available while a device that knows the pet is online (or loaded,
+        for values that stay true offline)."""
+        sources = list(self.hub.sources(self.pet_id))
+        if self.entity_description.available_offline:
+            return bool(sources)
+        return any(source.online for source in sources)
 
     @property
     def native_value(self) -> StateType | datetime:

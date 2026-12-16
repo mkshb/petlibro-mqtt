@@ -121,6 +121,7 @@ SENSORS: tuple[PetlibroSensorDescription, ...] = (
         translation_key="last_clean",
         device_class=SensorDeviceClass.TIMESTAMP,
         value_fn=lambda state: _ms_to_datetime(state.last_clean),
+        available_offline=True,
     ),
     PetlibroSensorDescription(
         key="filter_replacement",
@@ -129,6 +130,7 @@ SENSORS: tuple[PetlibroSensorDescription, ...] = (
         value_fn=lambda state: _ms_to_datetime(
             state.attributes.get("filterNextReplacementTimestamp")
         ),
+        available_offline=True,
     ),
     PetlibroSensorDescription(
         key="odor_control_trigger",
@@ -152,6 +154,7 @@ SENSORS: tuple[PetlibroSensorDescription, ...] = (
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda state: None if state.pets is None else len(state.pets),
         attributes_fn=_pets_attributes,
+        available_offline=True,
     ),
     # Visits the device gave to no pet; the app shows them as "Pet activity".
     PetlibroSensorDescription(
@@ -196,6 +199,7 @@ PET_SENSORS: tuple[PetlibroPetSensorDescription, ...] = (
         translation_key="pet_last_visit",
         device_class=SensorDeviceClass.TIMESTAMP,
         value_fn=lambda state, pet: _last_visit(state, pet.id),
+        available_offline=True,
     ),
     PetlibroPetSensorDescription(
         key="visits_today",
@@ -222,6 +226,7 @@ PET_SENSORS: tuple[PetlibroPetSensorDescription, ...] = (
         native_unit_of_measurement=UnitOfMass.GRAMS,
         suggested_display_precision=0,
         value_fn=lambda state, pet: _waste(state, pet.id),
+        available_offline=True,
     ),
     PetlibroPetSensorDescription(
         key="last_visit_duration",
@@ -229,6 +234,7 @@ PET_SENSORS: tuple[PetlibroPetSensorDescription, ...] = (
         device_class=SensorDeviceClass.DURATION,
         native_unit_of_measurement=UnitOfTime.SECONDS,
         value_fn=lambda state, pet: _visit_value(state, pet.id, "last_duration"),
+        available_offline=True,
     ),
     PetlibroPetSensorDescription(
         key="weight",
@@ -238,12 +244,14 @@ PET_SENSORS: tuple[PetlibroPetSensorDescription, ...] = (
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=2,
         value_fn=lambda state, pet: _weight_kg(state, pet.id),
+        available_offline=True,
     ),
     PetlibroPetSensorDescription(
         key="recognition_features",
         translation_key="pet_recognition_features",
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda state, pet: pet.embeddings,
+        available_offline=True,
     ),
 )
 
