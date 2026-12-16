@@ -528,3 +528,32 @@ async def test_refused_login_starts_reauth(
     ]
     assert len(flows) == 1
     assert flows[0]["context"]["entry_id"] == relay_entry.entry_id
+
+
+async def test_answer_to_own_state_request_stays_local(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, relay_entry: MockConfigEntry
+) -> None:
+    """The fountain answers ATTR_GET_SERVICE on event/post. The cloud never
+    sent Home Assistant's request and would send it back to the device."""
+    connection = await _setup(hass, relay_entry)
+    connection.set_status(CloudStatus.CONNECTED)
+    await hass.async_block_till_done()
+    own = next(
+        json.loads(call.args[1])["msgId"]
+        for call in mqtt_mock.async_publish.call_args_list
+        if '"ATTR_GET_SERVICE"' in call.args[1]
+    )
+    event_post = f"dl/{MODEL}/{SERIAL}/device/event/post"
+    answer = {"cmd": "ATTR_GET_SERVICE", "code": 0, "ts": 1, "lightSwitch": True}
+
+    async_fire_mqtt_message(hass, event_post, json.dumps(answer | {"msgId": own}))
+    await hass.async_block_till_done()
+    assert connection.published == []
+    # The state still takes it.
+    assert relay_entry.runtime_data.data.attributes["lightSwitch"] is True
+
+    # An answer to the cloud's own request goes up as before.
+    foreign = json.dumps(answer | {"msgId": "from-the-cloud"})
+    async_fire_mqtt_message(hass, event_post, foreign)
+    await hass.async_block_till_done()
+    assert connection.published == [(event_post, foreign.encode())]

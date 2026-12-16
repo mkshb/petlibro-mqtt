@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections import deque
 from collections.abc import Callable
 from datetime import datetime, timedelta
+import json
 import logging
 from typing import Any
 
@@ -102,12 +103,14 @@ class CloudRelay:
         serial: str,
         on_change: Callable[[], None],
         time_answers: TimeAnswers | None = None,
+        own_state_request: Callable[[Any], bool] | None = None,
     ) -> None:
         """Prepare the relay. Nothing connects before async_start().
 
         `time_answers` is shared with the coordinator: the cloud's answer to
         a time request is passed on only if the integration has not answered
-        it already.
+        it already. `own_state_request` tells whether Home Assistant sent the
+        state request with a given msgId: the answer to it stays local.
         """
         self.hass = hass
         self._entry = entry
@@ -115,6 +118,7 @@ class CloudRelay:
         self._serial = serial
         self._on_change = on_change
         self._time_answers = time_answers or TimeAnswers()
+        self._own_state_request = own_state_request
         self._time_topic = device_topic(model, serial, NTP_CHANNEL, Direction.CLOUD)
         self._connection: CloudConnection | None = None
         self._unsubscribe: CALLBACK_TYPE | None = None
@@ -210,10 +214,33 @@ class CloudRelay:
         payload = msg.payload
         if isinstance(payload, str):
             payload = payload.encode()
+        if self._is_answer_to_own_state_request(payload):
+            self.dropped_count += 1
+            return
         if self._connection.publish(msg.topic, payload):
             self.uplink_count += 1
         else:
             self.dropped_count += 1
+
+    def _is_answer_to_own_state_request(self, payload: bytes) -> bool:
+        """True for the device's answer to a state request from Home Assistant.
+
+        The fountain answers ATTR_GET_SERVICE on event/post with the request's
+        msgId. The cloud, which never sent that request, then sends it back
+        to the device, which answers again: up to four answers per request
+        (2026-12-16). The Luma answers with ATTR_PUSH_EVENT instead.
+        """
+        if self._own_state_request is None or b'"ATTR_GET_SERVICE"' not in payload:
+            return False
+        try:
+            message = json.loads(payload)
+        except ValueError:
+            return False
+        return (
+            isinstance(message, dict)
+            and message.get("cmd") == "ATTR_GET_SERVICE"
+            and self._own_state_request(message.get("msgId"))
+        )
 
     def _message_from_cloud(self, topic: str, payload: bytes) -> None:
         """Called from the network thread."""

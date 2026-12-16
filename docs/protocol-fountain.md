@@ -51,7 +51,10 @@ Luma-style full snapshot of 50+ fields.
 `ATTR_GET_SERVICE` (service/sub) is answered on **event/post** with
 `cmd` `ATTR_GET_SERVICE`, the request's `msgId`, `code` 0 and the same fields
 as the first push (firmware 0.3.62). The Luma answers with an
-`ATTR_PUSH_EVENT` instead.
+`ATTR_PUSH_EVENT` instead. If such an answer to a request the cloud did not
+send reaches the cloud, the cloud sends the request back to the fountain,
+which answers again (up to four times per request). The relay therefore keeps
+the answers to Home Assistant's own state requests local.
 
 | Field | Meaning |
 |-------|---------|

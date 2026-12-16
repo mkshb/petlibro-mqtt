@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from collections.abc import Callable
 from datetime import datetime, timedelta
 import logging
@@ -120,6 +120,9 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
         self._cancel_pause_check: CALLBACK_TYPE | None = None
         self._pending: dict[str, asyncio.Future[Reply]] = {}
         self._last_state_request: datetime | None = None
+        # msgIds of our own state requests, for the relay (see
+        # is_own_state_request).
+        self._own_state_requests: deque[str] = deque(maxlen=16)
         # The state is live once the device was heard since this start; until
         # then it is the saved one, possibly old.
         self._live = False
@@ -203,6 +206,10 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
                 self._message_listeners.remove(listener)
 
         return remove
+
+    def is_own_state_request(self, msg_id: Any) -> bool:
+        """True if Home Assistant sent the state request with this msgId."""
+        return isinstance(msg_id, str) and msg_id in self._own_state_requests
 
     @property
     def online(self) -> bool:
@@ -400,6 +407,7 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
             return
         self._last_state_request = now
         command = attr_get(self.model.model, self.serial)
+        self._own_state_requests.append(command.msg_id)
         self.config_entry.async_create_background_task(
             self.hass, self._async_publish(command), f"{DOMAIN} state request"
         )
