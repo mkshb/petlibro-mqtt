@@ -219,8 +219,11 @@ image: /local/einstein.jpg            # optional
 <sub>Screenshots with sample values and blurred camera pictures.</sub>
 
 *Add card* → *PETLIBRO visits (MQTT)*. Shows the recorded visits of all
-devices (or the one chosen under *Device*) as thumbnails by day, with filters
-by day, detection and cat (and by device with more than one). Tap a visit
+devices (or the one chosen under *Device*) one day at a time, so the card
+stays small with many visits: the newest day with visits first (it follows
+when a new day starts), ‹ › or the day list for the others (each with its
+number of visits). Filters by detection and cat (and by device with more
+than one); more than 12 visits on a day behind *Show more*. Tap a visit
 to play it in the card, with the cat, weight, findings, grams left and the
 pictures of the drum before and after; newer/older, download, and delete
 (administrators only). A visit the device gave to no cat shows the cat the

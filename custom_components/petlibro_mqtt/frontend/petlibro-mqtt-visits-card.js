@@ -1,7 +1,7 @@
 /* PETLIBRO visits card. Shipped with the PETLIBRO MQTT (local) integration and
  * served from /petlibro_mqtt/frontend/, so no dashboard resource is needed.
- * The recorded visits of one or all devices: thumbnails by day, filters,
- * a player inside the card. One file, no build step. */
+ * The recorded visits of one or all devices, one day at a time: thumbnails,
+ * filters, a player inside the card. One file, no build step. */
 const VISITS_VERSION = "0.1.0";
 const VISITS_DOMAIN = "petlibro_mqtt";
 const VISITS_TAG = "petlibro-mqtt-visits-card";
@@ -12,7 +12,7 @@ const VISITS_RELOAD_MS = 10 * 60000;
 const VISITS_TEXT = {
   en: {
     title: "Visits", video: "1 video", videos: "{n} videos", today: "Today", yesterday: "Yesterday",
-    allDays: "All days", allDevices: "All devices", all: "All", detected: "Detected", more: "Show more",
+    prevDay: "Previous day", nextDay: "Next day", allDevices: "All devices", all: "All", detected: "Detected", more: "Show more",
     empty: "No videos yet.", emptyOff: "Turn on “Record visits” in the device's options, or press “Record video”.",
     recording: "Recording", manual: "Recorded by hand", interrupted: "Cut off by a restart",
     leadIn: "{n} s before the visit", older: "Older", newer: "Newer", download: "Download", delete: "Delete",
@@ -25,7 +25,7 @@ const VISITS_TEXT = {
   },
   de: {
     title: "Besuche", video: "1 Video", videos: "{n} Videos", today: "Heute", yesterday: "Gestern",
-    allDays: "Alle Tage", allDevices: "Alle Geräte", all: "Alle", detected: "Erkannt", more: "Mehr anzeigen",
+    prevDay: "Vorheriger Tag", nextDay: "Nächster Tag", allDevices: "Alle Geräte", all: "Alle", detected: "Erkannt", more: "Mehr anzeigen",
     empty: "Noch keine Videos.", emptyOff: "Schalte „Besuche aufnehmen“ in den Optionen des Geräts ein oder drücke „Video aufnehmen“.",
     recording: "Aufnahme läuft", manual: "Von Hand aufgenommen", interrupted: "Durch einen Neustart abgebrochen",
     leadIn: "{n} s vor dem Besuch", older: "Älter", newer: "Neuer", download: "Herunterladen", delete: "Löschen",
@@ -69,8 +69,14 @@ class PetlibroMqttVisitsCard extends HTMLElement {
     this._config = { ...config };
     this._items = null;
     this._devices = [];
+    this._deviceOptions = [];
+    this._days = [];
+    // The day chosen; null: the newest day with visits, also when a new one starts.
+    this._day = null;
+    this._shownDay = null;
+    this._seq = 0;
     this._shown = VISITS_PAGE;
-    this._filter = { day: "", kind: "all", device: "" };
+    this._filter = { kind: "all", device: "" };
     this._open = null;
     this._watchKey = null;
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
@@ -128,24 +134,51 @@ class PetlibroMqttVisitsCard extends HTMLElement {
     return this._watched().some((id) => id.startsWith("binary_sensor.") && this._hass.states[id]?.state === "on");
   }
 
+  // The visits of one day (the chosen one, else the newest) and the list of days.
   async _load() {
-    if (!this._hass || this._loading) return;
-    this._loading = true;
+    if (!this._hass) return;
+    const seq = ++this._seq; // a newer request wins
+    const msg = { type: `${VISITS_DOMAIN}/recordings`, day: this._day || "latest" };
+    const device = this._config?.device_id || this._filter.device;
+    if (device) msg.device_id = device;
+    let result;
     try {
-      const msg = { type: `${VISITS_DOMAIN}/recordings` };
-      if (this._config?.device_id) msg.device_id = this._config.device_id;
-      const result = await this._hass.callWS(msg);
-      this._items = result.recordings || [];
-      this._devices = result.devices || [];
-      this._error = null;
-      if (this._open && !this._items.some((i) => i.id === this._open)) this._open = null;
+      result = await this._hass.callWS(msg);
     } catch (err) {
+      if (seq !== this._seq) return;
       this._error = err?.message || String(err);
       this._items = this._items || [];
-    } finally {
-      this._loading = false;
+      this._render();
+      return;
     }
+    if (seq !== this._seq) return;
+    const days = result.days || [];
+    if (this._day && !days.some((d) => d.day === this._day)) {
+      // The chosen day is gone (deleted or cleaned up): back to the newest.
+      this._day = null;
+      this._load();
+      return;
+    }
+    this._items = result.recordings || [];
+    this._days = days;
+    this._shownDay = result.day || null;
+    this._devices = result.devices || [];
+    if (!this._filter.device) this._deviceOptions = this._devices;
+    this._error = null;
+    if (this._open && !this._items.some((i) => i.id === this._open)) this._open = null;
     this._render();
+  }
+
+  _goto(day) {
+    if (!day || day === this._shownDay) return;
+    this._day = day === this._days[0]?.day ? null : day;
+    this._shownDay = day;
+    this._items = null;
+    this._open = null;
+    this._shown = VISITS_PAGE;
+    this._filter.kind = "all";
+    this._render();
+    this._load();
   }
 
   // ── formatting ─────────────────────────────────────────────
@@ -195,10 +228,8 @@ class PetlibroMqttVisitsCard extends HTMLElement {
 
   // ── filtering ──────────────────────────────────────────────
   _filtered() {
-    const { day, kind, device } = this._filter;
+    const { kind } = this._filter;
     return (this._items || []).filter((item) => {
-      if (day && item.day !== day) return false;
-      if (device && item.device_id !== device) return false;
       if (kind === "detected") return (item.detections || []).length > 0;
       if (kind.startsWith("pet:")) return this._pets(item).includes(kind.slice(4));
       return true;
@@ -211,7 +242,7 @@ class PetlibroMqttVisitsCard extends HTMLElement {
     const t = this._t;
     const items = this._items;
     const recording = this._hass ? this._recordingNow : false;
-    const count = items?.length || 0;
+    const count = this._devices.reduce((sum, d) => sum + (d.count || 0), 0);
     const usage = this._devices.reduce((sum, d) => sum + (d.usage || 0), 0);
     const keep = this._devices.length === 1 ? this._devices[0].keep_days : null;
     const sub = items ? [count === 1 ? t.video : t.videos.replace("{n}", count), this._size(usage), keep ? t.keep.replace("{n}", keep) : null].filter(Boolean).join(" · ") : "";
@@ -222,11 +253,13 @@ class PetlibroMqttVisitsCard extends HTMLElement {
       </div>`;
 
     let body;
-    if (!items) {
+    if (!items && !this._days.length) {
       body = `<div class="loading"><ha-circular-progress indeterminate size="small"></ha-circular-progress></div>`;
+    } else if (!items) {
+      body = this._filters() + `<div class="loading"><ha-circular-progress indeterminate size="small"></ha-circular-progress></div>`;
     } else if (this._open) {
       body = this._player();
-    } else if (!count) {
+    } else if (!this._days.length) {
       const off = this._devices.length && this._devices.every((d) => !d.enabled);
       body = `<div class="empty"><ha-icon icon="mdi:filmstrip-box-multiple"></ha-icon><div>${vEsc(t.empty)}</div>${off || !this._devices.length ? `<div class="hint">${vEsc(t.emptyOff)}</div>` : ""}</div>`;
     } else {
@@ -247,21 +280,28 @@ class PetlibroMqttVisitsCard extends HTMLElement {
   _filters() {
     const t = this._t;
     const items = this._items || [];
-    const days = [...new Set(items.map((i) => i.day))];
+    const days = this._days;
+    const index = days.findIndex((d) => d.day === this._shownDay);
+    const older = index >= 0 ? days[index + 1] : undefined;
+    const newer = index > 0 ? days[index - 1] : undefined;
     const pets = [...new Set(items.flatMap((i) => this._pets(i)))];
     const chip = (kind, label) =>
       `<button class="chip ${this._filter.kind === kind ? "sel" : ""}" data-kind="${vEsc(kind)}">${vEsc(label)}</button>`;
     const hasDetections = items.some((i) => (i.detections || []).length);
+    const devices = this._deviceOptions;
     return `
       <div class="filters">
-        <select data-day aria-label="${vEsc(t.allDays)}">
-          <option value="">${vEsc(t.allDays)}</option>
-          ${days.map((d) => `<option value="${vEsc(d)}" ${d === this._filter.day ? "selected" : ""}>${vEsc(this._dayLabel(d))}</option>`).join("")}
-        </select>
-        ${this._devices.length > 1 ? `
+        <div class="daynav">
+          <button class="nav" data-goto="${vEsc(older?.day || "")}" ${older ? "" : "disabled"} title="${vEsc(t.prevDay)}" aria-label="${vEsc(t.prevDay)}"><ha-icon icon="mdi:chevron-left"></ha-icon></button>
+          <select data-day aria-label="${vEsc(t.title)}">
+            ${days.map((d) => `<option value="${vEsc(d.day)}" ${d.day === this._shownDay ? "selected" : ""}>${vEsc(`${this._dayLabel(d.day)} · ${d.count}`)}</option>`).join("")}
+          </select>
+          <button class="nav" data-goto="${vEsc(newer?.day || "")}" ${newer ? "" : "disabled"} title="${vEsc(t.nextDay)}" aria-label="${vEsc(t.nextDay)}"><ha-icon icon="mdi:chevron-right"></ha-icon></button>
+        </div>
+        ${!this._config?.device_id && devices.length > 1 ? `
         <select data-device aria-label="${vEsc(t.allDevices)}">
           <option value="">${vEsc(t.allDevices)}</option>
-          ${this._devices.map((d) => `<option value="${vEsc(d.device_id)}" ${d.device_id === this._filter.device ? "selected" : ""}>${vEsc(d.device)}</option>`).join("")}
+          ${devices.map((d) => `<option value="${vEsc(d.device_id)}" ${d.device_id === this._filter.device ? "selected" : ""}>${vEsc(d.device)}</option>`).join("")}
         </select>` : ""}
         ${hasDetections || pets.length ? chip("all", t.all) : ""}
         ${hasDetections ? chip("detected", t.detected) : ""}
@@ -273,15 +313,9 @@ class PetlibroMqttVisitsCard extends HTMLElement {
     const t = this._t;
     const items = this._filtered();
     const shown = items.slice(0, this._shown);
-    const multi = this._devices.length > 1;
-    let html = "";
-    let day = null;
+    const multi = this._deviceOptions.length > 1;
+    let html = `<div class="grid">`;
     for (const item of shown) {
-      if (item.day !== day) {
-        if (day !== null) html += "</div>";
-        day = item.day;
-        html += `<div class="day">${vEsc(this._dayLabel(day))}</div><div class="grid">`;
-      }
       const marks = this._detections(item).map((d) => `<ha-icon icon="${d.icon}" title="${vEsc(d.label)}"></ha-icon>`);
       if (item.trigger === "manual") marks.push(`<ha-icon icon="mdi:gesture-tap" title="${vEsc(t.manual)}"></ha-icon>`);
       if (item.trigger === "interrupted") marks.push(`<ha-icon icon="mdi:alert-outline" title="${vEsc(t.interrupted)}"></ha-icon>`);
@@ -296,7 +330,7 @@ class PetlibroMqttVisitsCard extends HTMLElement {
           <span class="meta"><span class="where">${vEsc(this._time(item))}${multi ? ` · ${vEsc(item.device || "")}` : ""}</span><span>${vEsc(this._duration(item.duration))}</span></span>
         </button>`;
     }
-    if (day !== null) html += "</div>";
+    html += "</div>";
     if (items.length > shown.length) html += `<button class="more" data-more="1">${vEsc(t.more)}</button>`;
     return html;
   }
@@ -351,9 +385,10 @@ class PetlibroMqttVisitsCard extends HTMLElement {
 
   // ── events ─────────────────────────────────────────────────
   _onClick(ev) {
-    const el = ev.target.closest("[data-open],[data-close],[data-more],[data-kind],[data-delete]");
+    const el = ev.target.closest("[data-open],[data-close],[data-more],[data-kind],[data-delete],[data-goto]");
     if (!el || el.disabled) return;
     const d = el.dataset;
+    if (d.goto !== undefined) { this._goto(d.goto); return; }
     if (d.open !== undefined) { if (d.open) { this._open = d.open; this._render(); } return; }
     if (d.close) { this._open = null; this._render(); return; }
     if (d.more) { this._shown += VISITS_PAGE; this._render(); return; }
@@ -364,12 +399,15 @@ class PetlibroMqttVisitsCard extends HTMLElement {
   _onChange(ev) {
     if (ev.target?.dataset?.device !== undefined) {
       this._filter.device = ev.target.value;
+      this._filter.kind = "all";
+      this._day = null;
+      this._items = null;
+      this._open = null;
       this._shown = VISITS_PAGE;
       this._render();
+      this._load();
     } else if (ev.target?.dataset?.day !== undefined) {
-      this._filter.day = ev.target.value;
-      this._shown = VISITS_PAGE;
-      this._render();
+      this._goto(ev.target.value);
     }
   }
 
@@ -416,8 +454,10 @@ const VISITS_STYLE = `
   .chip { flex: none; padding: 6px 12px; border-radius: 16px; font-size: 0.85em; background: var(--secondary-background-color);
     color: var(--secondary-text-color); white-space: nowrap; }
   .chip.sel { background: var(--primary-color); color: var(--text-primary-color, #fff); }
-  .day { margin: 4px 0 -4px; font-size: 0.75em; font-weight: 500; letter-spacing: 0.04em; text-transform: uppercase;
+  .daynav { display: flex; align-items: center; gap: 2px; flex: none; }
+  .nav { width: 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
     color: var(--secondary-text-color); }
+  .nav:hover:not(:disabled) { background: var(--secondary-background-color); }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
   .tile { position: relative; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; background: #2a2f36; color: #fff; }
   .tile img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -488,7 +528,7 @@ if (!customElements.get(VISITS_TAG)) {
   window.customCards.push({
     type: VISITS_TAG,
     name: "PETLIBRO visits (MQTT)",
-    description: "Recorded visits of PETLIBRO devices: thumbnails by day, filters and a player",
+    description: "Recorded visits of PETLIBRO devices, one day at a time: thumbnails, filters and a player",
     preview: true,
   });
   console.info(`%c PETLIBRO-MQTT-VISITS-CARD %c ${VISITS_VERSION} `, "background:#0277bd;color:#fff", "");

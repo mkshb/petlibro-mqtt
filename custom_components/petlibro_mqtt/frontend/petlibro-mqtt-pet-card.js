@@ -134,7 +134,7 @@ class PetlibroMqttPetCard extends HTMLElement {
     this._loading = true;
     try {
       const [recordings, history] = await Promise.all([
-        this._hass.callWS({ type: `${PET_DOMAIN}/recordings`, limit: 200 }).catch(() => null),
+        this._hass.callWS({ type: `${PET_DOMAIN}/recordings`, pet_id: pet.petId, limit: 50 }).catch(() => null),
         this._loadHistory(),
         this._resolveMedia(),
       ]);

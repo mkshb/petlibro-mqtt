@@ -454,15 +454,18 @@ async def test_unload_finishes_the_clip(
     assert len(clips) == 1
 
 
-def _make_clip(root: Path, day: str, stem: str, size: int) -> None:
+def _make_clip(
+    root: Path, day: str, stem: str, size: int, pets: list[int] | None = None
+) -> None:
     folder = root / "luma-beef" / day
     folder.mkdir(parents=True, exist_ok=True)
     (folder / f"{stem}.mp4").write_bytes(b"x" * size)
     (folder / f"{stem}.jpg").write_bytes(b"\xff\xd8")
     (folder / f"{stem}.after.jpg").write_bytes(b"\xff\xd8after")
-    (folder / f"{stem}.json").write_text(
-        json.dumps({"start": f"{day}T{stem[:2]}:{stem[2:4]}:{stem[4:]}+01:00"})
-    )
+    meta = {"start": f"{day}T{stem[:2]}:{stem[2:4]}:{stem[4:]}+01:00"}
+    if pets:
+        meta["pets"] = [{"id": pet, "name": str(pet)} for pet in pets]
+    (folder / f"{stem}.json").write_text(json.dumps(meta))
 
 
 def test_cleanup(tmp_path: Path) -> None:
@@ -521,6 +524,7 @@ async def test_frontend_api(
     ]
     assert result["devices"][0]["device_id"] == device_id
     assert result["devices"][0]["count"] == 2
+    assert result["days"] == [{"day": "2026-12-15", "count": 2}]
     item = result["recordings"][0]
     assert item["device_id"] == device_id
     assert "authSig=" in item["video"] and "authSig=" in item["thumbnail"]
@@ -549,6 +553,54 @@ async def test_frontend_api(
         404,
     )
     assert (await authed.get(plain.replace(".mp4", ".json"))).status == 404
+
+
+async def test_list_by_day_and_pet(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, tmp_path: Path, hass_ws_client
+) -> None:
+    await async_setup_component(hass, "http", {})
+    _make_clip(tmp_path, "2026-12-14", "080000", 10, pets=[7])
+    _make_clip(tmp_path, "2026-12-15", "080000", 10)
+    _make_clip(tmp_path, "2026-12-15", "090000", 10, pets=[7])
+    _make_clip(tmp_path, "2026-12-16", "070000", 10, pets=[8])
+    await _setup(hass, tmp_path, record=False)
+    ws = await hass_ws_client(hass)
+
+    async def ask(msg_id: int, **fields) -> dict:
+        await ws.send_json({"id": msg_id, "type": f"{DOMAIN}/recordings", **fields})
+        response = await ws.receive_json()
+        assert response["success"], response
+        return response["result"]
+
+    def keys(result: dict) -> list[str]:
+        return [item["id"].split("/", 1)[1] for item in result["recordings"]]
+
+    days = [
+        {"day": "2026-12-16", "count": 1},
+        {"day": "2026-12-15", "count": 2},
+        {"day": "2026-12-14", "count": 1},
+    ]
+    # The newest day, with the list of all days.
+    result = await ask(1, day="latest")
+    assert result["day"] == "2026-12-16"
+    assert result["days"] == days
+    assert keys(result) == ["2026-12-16/070000"]
+    assert result["devices"][0]["count"] == 4
+    # One day.
+    result = await ask(2, day="2026-12-15")
+    assert keys(result) == ["2026-12-15/090000", "2026-12-15/080000"]
+    # A day without recordings: none, the days still listed.
+    result = await ask(3, day="2026-12-01")
+    assert keys(result) == [] and result["days"] == days
+    # One pet over all days, as the pet card asks.
+    result = await ask(4, pet_id=7, limit=1)
+    assert keys(result) == ["2026-12-15/090000"]
+    # No such device: nothing at all.
+    result = await ask(5, day="latest", device_id="nope")
+    assert result == {"recordings": [], "devices": [], "day": None, "days": []}
+    # Not a day.
+    await ws.send_json({"id": 6, "type": f"{DOMAIN}/recordings", "day": "../x"})
+    assert not (await ws.receive_json())["success"]
 
 
 async def test_delete(

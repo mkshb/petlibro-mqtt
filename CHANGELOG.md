@@ -32,6 +32,9 @@
   carry the cat the camera matched: the visits card shows it as a guess
   (*Mia?*), and it counts for no pet, as in the app. New Luma sensor
   *Unassigned visits today*.
+- The visits card shows one day at a time (‹ › and a day list with the
+  number of visits) and loads only that day, so it stays small and quick
+  with many visits. The pet card asks only for its pet's recordings.
 - A 90-second explainer video of the network setup, linked from the README
   and the network guide (source and render script in `tools/explainer/`).
 - Odor control: the switch for keeping the odor control running after

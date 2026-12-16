@@ -23,7 +23,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.http import KEY_HASS
 
 from .const import DOMAIN
-from .recordings import MIME_TYPES, Clip, split_name
+from .recordings import DAY_RE, MIME_TYPES, Clip, split_name
 
 URL_BASE = f"/api/{DOMAIN}/recordings"
 SIGN_FOR = timedelta(hours=12)
@@ -100,24 +100,42 @@ def clip_json(
     }
 
 
-def _list(coordinator: Any) -> tuple[list[tuple[Clip, set[str]]], int]:
-    """Clips with the pictures they have, and the bytes used (executor)."""
+def _list(
+    coordinator: Any, day: str | None, pet_id: int | None
+) -> list[tuple[Clip, set[str]]]:
+    """Clips (of one day, of one pet) with the pictures they have (executor)."""
     store = coordinator.recorder.store
     clips = []
-    for clip in store.clips():
+    for clip in store.clips(day):
+        if pet_id is not None and not any(
+            isinstance(pet, dict) and pet.get("id") == pet_id
+            for pet in clip.meta.get("pets") or ()
+        ):
+            continue
         pictures = {
             ext
             for ext in PICTURES
             if (path := store.path(clip.day, clip.stem, ext)) and path.exists()
         }
         clips.append((clip, pictures))
-    return clips, store.usage()
+    return clips
+
+
+def _days(coordinator: Any) -> tuple[dict[str, int], int]:
+    """Clips per day and the bytes used (executor)."""
+    store = coordinator.recorder.store
+    return store.days(), store.usage()
 
 
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/recordings",
         vol.Optional("device_id"): str,
+        # A day (YYYY-MM-DD), or "latest": the newest day with recordings.
+        # Without it: all days.
+        vol.Optional("day"): vol.Any("latest", vol.Match(DAY_RE)),
+        # Only recordings the device gave to this pet.
+        vol.Optional("pet_id"): int,
         vol.Optional("limit", default=500): vol.All(int, vol.Range(min=1, max=5000)),
     }
 )
@@ -125,14 +143,19 @@ def _list(coordinator: Any) -> tuple[list[tuple[Clip, set[str]]], int]:
 async def ws_list(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict
 ) -> None:
-    """Recordings of all devices (or one), newest first."""
-    items: list[dict[str, Any]] = []
+    """Recordings of all devices (or one), newest first, and the days."""
+    shown = {
+        entry_id: coordinator
+        for entry_id, coordinator in recorders(hass).items()
+        if not msg.get("device_id") or coordinator.device_id == msg["device_id"]
+    }
     devices: list[dict[str, Any]] = []
-    for entry_id, coordinator in recorders(hass).items():
-        if msg.get("device_id") and coordinator.device_id != msg["device_id"]:
-            continue
+    days: dict[str, int] = {}
+    for coordinator in shown.values():
+        per_day, usage = await hass.async_add_executor_job(_days, coordinator)
+        for day, count in per_day.items():
+            days[day] = days.get(day, 0) + count
         recorder = coordinator.recorder
-        clips, usage = await hass.async_add_executor_job(_list, coordinator)
         devices.append(
             {
                 "device_id": coordinator.device_id,
@@ -141,23 +164,38 @@ async def ws_list(
                 "recording": recorder.recording is not None,
                 "keep_days": recorder.keep_days,
                 "usage": usage,
-                "count": len(clips),
+                "count": sum(per_day.values()),
             }
         )
-        items.extend(
-            clip_json(
-                hass,
-                entry_id,
-                coordinator,
-                clip,
-                connection.refresh_token_id,
-                pictures,
+    day: str | None = msg.get("day")
+    if day == "latest":
+        day = max(days, default=None)
+    items: list[dict[str, Any]] = []
+    if day is not None or "day" not in msg:
+        for entry_id, coordinator in shown.items():
+            clips = await hass.async_add_executor_job(
+                _list, coordinator, day, msg.get("pet_id")
             )
-            for clip, pictures in clips
-        )
+            items.extend(
+                clip_json(
+                    hass,
+                    entry_id,
+                    coordinator,
+                    clip,
+                    connection.refresh_token_id,
+                    pictures,
+                )
+                for clip, pictures in clips
+            )
     items.sort(key=lambda item: item["start"] or "", reverse=True)
     connection.send_result(
-        msg["id"], {"recordings": items[: msg["limit"]], "devices": devices}
+        msg["id"],
+        {
+            "recordings": items[: msg["limit"]],
+            "devices": devices,
+            "day": day,
+            "days": [{"day": d, "count": days[d]} for d in sorted(days, reverse=True)],
+        },
     )
 
 

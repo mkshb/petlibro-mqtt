@@ -124,12 +124,28 @@ class ClipStore:
                         result.append((day_dir.name, stem))
         return result
 
-    def clips(self) -> list[Clip]:
-        """All complete clips, newest first."""
-        result: list[Clip] = []
+    def days(self) -> dict[str, int]:
+        """Number of complete clips per day (without reading their files)."""
+        result: dict[str, int] = {}
         if not self.directory.is_dir():
             return result
         for day_dir in self.directory.iterdir():
+            if not day_dir.is_dir() or not DAY_RE.match(day_dir.name):
+                continue
+            count = sum(1 for v in day_dir.glob("*.mp4") if STEM_RE.match(v.stem))
+            if count:
+                result[day_dir.name] = count
+        return result
+
+    def clips(self, day: str | None = None) -> list[Clip]:
+        """All complete clips (or those of one day), newest first."""
+        result: list[Clip] = []
+        if not self.directory.is_dir():
+            return result
+        if day is not None and not DAY_RE.match(day):
+            return result
+        folders = [self.directory / day] if day else self.directory.iterdir()
+        for day_dir in folders:
             if not day_dir.is_dir() or not DAY_RE.match(day_dir.name):
                 continue
             for video in day_dir.glob("*.mp4"):
