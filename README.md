@@ -321,7 +321,7 @@ actions:
       entity_id: button.luma_clean
 ```
 
-A start is refused (with a message in the logbook of the automation) while
+A start is refused (the automation's trace shows why) while
 a cat is inside, the waste bin is out or another operation runs, so the
 automation cannot start the drum in those cases.
 
