@@ -66,6 +66,17 @@ the cloud itself:
   local DNS override that points the host at HA does not make the integration
   connect to itself. Host name and pins can be changed in the advanced options.
 - Uplink messages are dropped, not queued, while the cloud is not connected.
+- The client is paho with one private method replaced (`_create_socket`):
+  paho has no hook to check the server's key before CONNECT (with the
+  device's login) is sent. Home Assistant pins paho (2.1.0 at the time of
+  writing); a paho update has to be checked against this. The cloud's SUBACK
+  is checked (refused topics are logged and shown in the diagnostics), at
+  most 200 messages wait for the cloud's acks, and nothing paho's thread
+  delivers after an unload is acted on. Reconnects use paho's doubling
+  delay (1 s up to the maximum), without jitter: there is one connection per
+  device, and a second client on the same serial is detected (repair issue
+  after three short connections). The cloud host and pins can be changed in
+  the advanced options if PETLIBRO moves them.
 - Actions from the cloud (`DEVICE_EXECUTE_SERVICE`, on any channel including
   the model broadcast) are checked against their send time `ts` before they
   reach the device: the cloud keeps them in the persistent session while the
