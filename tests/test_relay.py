@@ -208,20 +208,140 @@ async def test_downlink_to_device(
     assert published == [(NTP_SUB, payload, 1), (BROADCAST_SUB, payload, 1)]
 
 
-async def test_time_request_left_to_the_cloud(
-    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, relay_entry: MockConfigEntry
+NTP_POST = f"dl/{MODEL}/{SERIAL}/device/ntp/post"
+
+
+def _time_request(msg_id: str) -> str:
+    return json.dumps({"cmd": "NTP", "seq": 1, "ts": 1, "msgId": msg_id})
+
+
+def _cloud_time_answer(msg_id: str) -> bytes:
+    return json.dumps({"cmd": "NTP", "code": 0, "msgId": msg_id}).encode()
+
+
+def _time_answers(mqtt_mock: MqttMockHAClient) -> list[str]:
+    """msgIds of the time answers published to the device."""
+    return [
+        json.loads(call.args[1])["msgId"]
+        for call in mqtt_mock.async_publish.call_args_list
+        if call.args[0] == NTP_SUB
+    ]
+
+
+async def test_connected_cloud_answers_the_time_request(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    relay_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
 ) -> None:
-    """With the relay the cloud answers the time request, not the integration."""
-    await _setup(hass, relay_entry)
+    """The cloud answers; the integration does not answer as well."""
+    connection = await _setup(hass, relay_entry)
+    await hass.async_add_executor_job(connection.set_status, CloudStatus.CONNECTED)
+    await hass.async_block_till_done()
     mqtt_mock.async_publish.reset_mock()
-    async_fire_mqtt_message(
-        hass,
-        f"dl/{MODEL}/{SERIAL}/device/ntp/post",
-        '{"cmd":"NTP","seq":1,"ts":1,"msgId":"req-1"}',
+    async_fire_mqtt_message(hass, NTP_POST, _time_request("req-1"))
+    await hass.async_block_till_done()
+    assert _time_answers(mqtt_mock) == []
+    await hass.async_add_executor_job(
+        connection.on_message, NTP_SUB, _cloud_time_answer("req-1")
     )
     await hass.async_block_till_done()
-    topics = [call.args[0] for call in mqtt_mock.async_publish.call_args_list]
-    assert NTP_SUB not in topics
+    assert _time_answers(mqtt_mock) == ["req-1"]
+    # No second answer when the fallback time has passed.
+    freezer.tick(timedelta(seconds=10))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert _time_answers(mqtt_mock) == ["req-1"]
+
+
+@pytest.mark.parametrize(
+    "status",
+    [
+        # Before the first connection, or DNS/network failure (ends as
+        # disconnected), login refused, certificate mismatch.
+        CloudStatus.CONNECTING,
+        CloudStatus.DISCONNECTED,
+        CloudStatus.AUTH_FAILED,
+        CloudStatus.CERTIFICATE_MISMATCH,
+    ],
+)
+async def test_time_request_answered_locally_without_cloud(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    relay_entry: MockConfigEntry,
+    status: CloudStatus,
+) -> None:
+    """Without a working cloud the integration answers at once."""
+    connection = await _setup(hass, relay_entry)
+    await hass.async_add_executor_job(connection.set_status, status)
+    await hass.async_block_till_done()
+    mqtt_mock.async_publish.reset_mock()
+    async_fire_mqtt_message(hass, NTP_POST, _time_request("req-1"))
+    await hass.async_block_till_done()
+    assert _time_answers(mqtt_mock) == ["req-1"]
+    # A late answer of the cloud (it came back) is not passed on as well.
+    await hass.async_add_executor_job(
+        connection.on_message, NTP_SUB, _cloud_time_answer("req-1")
+    )
+    await hass.async_block_till_done()
+    assert _time_answers(mqtt_mock) == ["req-1"]
+
+
+async def test_silent_cloud_falls_back_to_local_answer(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    relay_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Connected, but the cloud does not answer: the integration does."""
+    connection = await _setup(hass, relay_entry)
+    await hass.async_add_executor_job(connection.set_status, CloudStatus.CONNECTED)
+    await hass.async_block_till_done()
+    mqtt_mock.async_publish.reset_mock()
+    async_fire_mqtt_message(hass, NTP_POST, _time_request("req-1"))
+    await hass.async_block_till_done()
+    freezer.tick(timedelta(seconds=4))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert _time_answers(mqtt_mock) == []
+    freezer.tick(timedelta(seconds=2))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert _time_answers(mqtt_mock) == ["req-1"]
+    # The cloud's late answer is dropped.
+    await hass.async_add_executor_job(
+        connection.on_message, NTP_SUB, _cloud_time_answer("req-1")
+    )
+    await hass.async_block_till_done()
+    assert _time_answers(mqtt_mock) == ["req-1"]
+    # After a reconnect the device asks again: a new request, answered again.
+    async_fire_mqtt_message(hass, NTP_POST, _time_request("req-2"))
+    await hass.async_block_till_done()
+    await hass.async_add_executor_job(
+        connection.on_message, NTP_SUB, _cloud_time_answer("req-2")
+    )
+    await hass.async_block_till_done()
+    assert _time_answers(mqtt_mock) == ["req-1", "req-2"]
+
+
+async def test_unload_cancels_the_time_fallback(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    relay_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    connection = await _setup(hass, relay_entry)
+    await hass.async_add_executor_job(connection.set_status, CloudStatus.CONNECTED)
+    await hass.async_block_till_done()
+    async_fire_mqtt_message(hass, NTP_POST, _time_request("req-1"))
+    await hass.async_block_till_done()
+    assert await hass.config_entries.async_unload(relay_entry.entry_id)
+    await hass.async_block_till_done()
+    mqtt_mock.async_publish.reset_mock()
+    freezer.tick(timedelta(seconds=10))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert _time_answers(mqtt_mock) == []
 
 
 async def test_late_actions_are_dropped(

@@ -77,6 +77,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             coordinator.model.model,
             coordinator.serial,
             coordinator.async_update_listeners,
+            coordinator.time_answers,
         )
         coordinator.relay = relay
         await relay.async_start()

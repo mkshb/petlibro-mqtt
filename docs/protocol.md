@@ -397,9 +397,14 @@ Tested on 2026-12-14 with nobody answering (power cycle, relay off):
   minute, probably TUTK and the like; the router logs no destinations for
   allowed traffic).
 
-So without the relay the integration answers `NTP` (`protocol/ntp.py`): same
-fields as the cloud, `msgId` of the request, time zone offset and the next two
-DST transitions of Home Assistant's time zone. The other requests stay
+So without the relay, and with the relay when the cloud cannot answer, the
+integration answers `NTP` (`protocol/ntp.py`): same fields as the cloud,
+`msgId` of the request, time zone offset and the next two
+DST transitions of Home Assistant's time zone. The cloud's answer carries
+the request's `msgId` too and came 0.1-0.3 s after the request in the
+captures. With the old Mosquitto bridge every answer came twice and the
+device stayed connected; the integration still sends only one. The other
+requests stay
 unanswered; nothing was seen to depend on them. Templates are in `docs/examples/cloud_to_device__*.json`
 (`NTP` with time zone and DST transitions, `SERVER_CONFIG_GET` with tuning
 parameters, `DEVICE_CONFIG_SYNC`, `P2P_SERVICE`, acknowledgements with

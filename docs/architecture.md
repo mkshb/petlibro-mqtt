@@ -83,6 +83,14 @@ the cloud itself:
   rest, and the pet list never arrives. Clock and sleep mode keep working
   (tested 2026-12-14); the camera in the app does not. The relay sensor shows
   "off".
+- With the relay on, the cloud answers the time request as long as the relay
+  is connected. If it is not (cloud or internet down, login refused,
+  certificate mismatch, still connecting), the integration answers at once;
+  if it is connected but the cloud's answer (0.1-0.3 s in the captures) has
+  not come after 5 s, the integration answers then. Each request gets one
+  answer, matched by msgId (`protocol/ntp.py` `TimeAnswers`): a late answer
+  of the cloud is not passed on. So a cloud outage does not cost the local
+  connection.
 - The relay unsubscribes wildcard filters the device may have left in the
   shared persistent session (`dl/<model>/<SN>/device/+/sub`, `…/device/#`,
   `…/#`). Otherwise the cloud delivers matching messages twice, and
@@ -100,7 +108,7 @@ custom_components/petlibro_mqtt/
   coordinator.py       subscribes dl/<model>/<SN>/device/+/post, keeps the
                        state, saves it (Store) so values survive a restart,
                        online = a message within the last 5 min; answers
-                       the device's time request while the relay is off
+                       the device's time request when the cloud does not
   relay.py             optional cloud relay: local broker <-> cloud, status,
                        repair issues
   login_capture.py     reads a device's MQTT login (config flow)

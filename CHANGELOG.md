@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- With the cloud relay on, the integration now answers the device's time
+  request itself when the cloud cannot (cloud or internet down, login
+  refused, certificate mismatch, still connecting) or has not answered after
+  5 seconds. Before, a cloud outage made the Luma drop its local connection
+  every 30 seconds. Each request gets one answer: a late answer of the cloud
+  is not passed on.
+
 ## 0.1.0b3 (beta)
 
 - Every release has the integration as `petlibro_mqtt.zip` attached, and

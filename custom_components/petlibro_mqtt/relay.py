@@ -38,12 +38,16 @@ from .const import (
 from .hub import async_get_hub
 from .protocol import (
     Direction,
+    TimeAnswerer,
+    TimeAnswers,
     action_age,
     broadcast_topic,
     device_topic,
     device_uplink_filter,
+    is_time_reply,
     parse_message,
 )
+from .protocol.ntp import NTP_CHANNEL
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -95,13 +99,21 @@ class CloudRelay:
         model: str,
         serial: str,
         on_change: Callable[[], None],
+        time_answers: TimeAnswers | None = None,
     ) -> None:
-        """Prepare the relay. Nothing connects before async_start()."""
+        """Prepare the relay. Nothing connects before async_start().
+
+        `time_answers` is shared with the coordinator: the cloud's answer to
+        a time request is passed on only if the integration has not answered
+        it already.
+        """
         self.hass = hass
         self._entry = entry
         self._model = model
         self._serial = serial
         self._on_change = on_change
+        self._time_answers = time_answers or TimeAnswers()
+        self._time_topic = device_topic(model, serial, NTP_CHANNEL, Direction.CLOUD)
         self._connection: CloudConnection | None = None
         self._unsubscribe: CALLBACK_TYPE | None = None
         self._downlink = {
@@ -121,6 +133,11 @@ class CloudRelay:
         self._short_connections: deque[datetime] = deque()
         self._conflict_issue = False
         self._cancel_stable_check: CALLBACK_TYPE | None = None
+
+    @property
+    def cloud_connected(self) -> bool:
+        """True while the connection to the cloud is up."""
+        return self.status is CloudStatus.CONNECTED
 
     @property
     def address(self) -> str | None:
@@ -206,12 +223,27 @@ class CloudRelay:
             return
         if self._is_stale_action(topic, payload):
             return
+        if topic == self._time_topic and self._is_answered_time_request(payload):
+            return
         self.downlink_count += 1
         self._entry.async_create_background_task(
             self.hass,
             self._async_publish(topic, payload),
             f"{DOMAIN} relay to device",
         )
+
+    def _is_answered_time_request(self, payload: bytes) -> bool:
+        """True for a cloud answer to a time request the integration answered."""
+        message = parse_message(self._time_topic, payload)
+        if message is None or not is_time_reply(message):
+            return False
+        msg_id = str(message.msg_id) if message.msg_id else None
+        if self._time_answers.claim(msg_id, TimeAnswerer.CLOUD):
+            return False
+        _LOGGER.debug(
+            "Not relaying the cloud's late time answer for %s", self._entry.title
+        )
+        return True
 
     def _is_stale_action(self, topic: str, payload: bytes) -> bool:
         message = parse_message(topic, payload)

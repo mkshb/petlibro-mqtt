@@ -25,7 +25,13 @@ from .messages import (
     device_uplink_filter,
     parse_message,
 )
-from .ntp import is_time_request, time_reply
+from .ntp import (
+    TimeAnswerer,
+    TimeAnswers,
+    is_time_reply,
+    is_time_request,
+    time_reply,
+)
 from .pets import Pet, pets_from_profile
 from .state import Activity, DeviceState, settings_payload
 
@@ -56,6 +62,9 @@ __all__ = [
     "device_topic",
     "device_uplink_filter",
     "parse_message",
+    "is_time_reply",
     "is_time_request",
+    "TimeAnswerer",
+    "TimeAnswers",
     "time_reply",
 ]

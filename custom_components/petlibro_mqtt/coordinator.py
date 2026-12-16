@@ -26,7 +26,6 @@ from homeassistant.util import dt as dt_util
 from .const import (
     COMMAND_TIMEOUT,
     CONF_CAMERA_HOST,
-    CONF_CLOUD_RELAY,
     CONF_MODEL,
     CONF_SERIAL,
     DOMAIN,
@@ -50,6 +49,8 @@ from .protocol import (
     Direction,
     Message,
     Reply,
+    TimeAnswerer,
+    TimeAnswers,
     attr_get,
     attr_set,
     device_topic,
@@ -71,6 +72,11 @@ if TYPE_CHECKING:
 # Settings sent by others (the app through the cloud), waiting for the
 # device's reply. Replies come within a second; keep only a few.
 _MAX_EXTERNAL_SETS = 32
+
+# With the relay connected the cloud answers the time request (0.1-0.3 s in
+# the captures). Without its answer by then, the integration answers; the
+# device drops its connection after about 30 s without one.
+TIME_ANSWER_FALLBACK = 5.0
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -106,6 +112,9 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
         self._last_state_request: datetime | None = None
         self._external_sets: OrderedDict[str, dict[str, Any]] = OrderedDict()
         self.relay: CloudRelay | None = None
+        # One answer per time request, from the cloud (relay) or from here.
+        self.time_answers = TimeAnswers()
+        self._time_fallbacks: dict[str, CALLBACK_TYPE] = {}
         # Shared by the camera entity and the recorder (models with a camera).
         self.camera_stream: CameraStream | None = None
         self.recorder: Recorder | None = None
@@ -236,6 +245,9 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
         if self._cancel_pause_check:
             self._cancel_pause_check()
             self._cancel_pause_check = None
+        for cancel in self._time_fallbacks.values():
+            cancel()
+        self._time_fallbacks.clear()
         for future in self._pending.values():
             future.cancel()
         self._pending.clear()
@@ -326,12 +338,43 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
         )
 
     @callback
-    def _async_answer_time_request(self, message: Message) -> None:
-        """Answer the time request the cloud would answer.
+    def _async_handle_time_request(self, message: Message) -> None:
+        """Make sure the time request gets one answer.
 
         Without an answer the device drops its connection after about 30 s
-        and connects again, over and over.
+        and connects again, over and over. With the relay connected the
+        cloud answers; if it does not within TIME_ANSWER_FALLBACK, or the
+        relay is not connected (cloud down, login refused, certificate
+        mismatch, still connecting), the integration answers.
         """
+        relay = self.relay
+        msg_id = str(message.msg_id) if message.msg_id else ""
+        if relay is None or not relay.cloud_connected or not msg_id:
+            self._async_answer_time_request(message)
+            return
+        if cancel := self._time_fallbacks.pop(msg_id, None):
+            cancel()
+
+        @callback
+        def _fallback(_now: datetime) -> None:
+            self._time_fallbacks.pop(msg_id, None)
+            if self.time_answers.answered_by(msg_id) is None:
+                _LOGGER.debug(
+                    "%s: no time answer from the cloud, answering it here",
+                    self.display_name,
+                )
+            self._async_answer_time_request(message)
+
+        self._time_fallbacks[msg_id] = async_call_later(
+            self.hass, TIME_ANSWER_FALLBACK, _fallback
+        )
+
+    @callback
+    def _async_answer_time_request(self, message: Message) -> None:
+        """Answer the time request as the cloud would, unless it already has."""
+        msg_id = str(message.msg_id) if message.msg_id else None
+        if not self.time_answers.claim(msg_id, TimeAnswerer.LOCAL):
+            return
         command = time_reply(message, dt_util.get_default_time_zone(), dt_util.utcnow())
         self.config_entry.async_create_background_task(
             self.hass, self._async_publish(command), f"{DOMAIN} time answer"
@@ -372,10 +415,8 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
             return
         self.last_seen = dt_util.utcnow()
         self.last_message[message.topic.channel] = self.last_seen
-        if is_time_request(message) and not self.config_entry.options.get(
-            CONF_CLOUD_RELAY
-        ):
-            self._async_answer_time_request(message)
+        if is_time_request(message):
+            self._async_handle_time_request(message)
         self._async_set_silent_issue(False)
         was_online = self._online
         self._online = True

@@ -7,6 +7,8 @@ from zoneinfo import ZoneInfo
 
 from custom_components.petlibro_mqtt.protocol import parse_message
 from custom_components.petlibro_mqtt.protocol.ntp import (
+    TimeAnswerer,
+    TimeAnswers,
     dst_transitions,
     is_time_request,
     time_reply,
@@ -69,3 +71,17 @@ def test_zone_without_dst() -> None:
     assert payload["nextDSTTransitionTs"] == 0
     assert payload["secondNextDSTOffsetSeconds"] == 19800
     assert payload["secondNextDSTTransitionTs"] == 0
+
+
+def test_one_time_answer_per_request() -> None:
+    answers = TimeAnswers(keep=2)
+    assert answers.claim("a", TimeAnswerer.CLOUD)
+    assert not answers.claim("a", TimeAnswerer.LOCAL)
+    assert answers.answered_by("a") is TimeAnswerer.CLOUD
+    assert answers.claim("b", TimeAnswerer.LOCAL)
+    # Bounded: the oldest is forgotten.
+    assert answers.claim("c", TimeAnswerer.LOCAL)
+    assert answers.answered_by("a") is None
+    # Without msgId nothing can be matched: always answered.
+    assert answers.claim(None, TimeAnswerer.LOCAL)
+    assert answers.claim("", TimeAnswerer.LOCAL)
