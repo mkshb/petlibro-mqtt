@@ -38,6 +38,7 @@ from homeassistant.helpers.typing import StateType
 from .const import CONF_ENTRY_TYPE, DOMAIN, ENTRY_TYPE_PETS
 from .coordinator import PetlibroCoordinator
 from .descriptions import PetlibroPetSensorDescription
+from .entity import day_start
 from .hub import PetlibroHub
 from .protocol import Pet
 
@@ -69,21 +70,21 @@ PET_SUMMARY_SENSORS: tuple[PetSummaryDescription, ...] = (
     PetSummaryDescription(
         key="visits_today",
         translation_key="pet_summary_visits_today",
-        state_class=SensorStateClass.TOTAL_INCREASING,
+        state_class=SensorStateClass.TOTAL,
         source_key="visits_today",
         combine=sum,
     ),
     PetSummaryDescription(
         key="urinations_today",
         translation_key="pet_summary_urinations_today",
-        state_class=SensorStateClass.TOTAL_INCREASING,
+        state_class=SensorStateClass.TOTAL,
         source_key="urinations_today",
         combine=sum,
     ),
     PetSummaryDescription(
         key="defecations_today",
         translation_key="pet_summary_defecations_today",
-        state_class=SensorStateClass.TOTAL_INCREASING,
+        state_class=SensorStateClass.TOTAL,
         source_key="defecations_today",
         combine=sum,
     ),
@@ -245,6 +246,13 @@ class PetEntity(SensorEntity):
 
     _attr_has_entity_name = True
     _attr_should_poll = False
+
+    @property
+    def last_reset(self) -> datetime | None:
+        """Start of the local day for daily counts (state class TOTAL)."""
+        if self.entity_description.state_class is SensorStateClass.TOTAL:
+            return day_start()
+        return None
 
     def __init__(self, hub: PetlibroHub, pet: Pet) -> None:
         """Set up for one pet."""

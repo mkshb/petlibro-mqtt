@@ -2,12 +2,26 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import EntityDescription
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN, MANUFACTURER
 from .coordinator import PetlibroCoordinator
+
+
+def day_start() -> datetime:
+    """Start of the local day: when the counts "today" started.
+
+    Daily counts can go down within a day (late findings correct them, an
+    unassigned visit is taken back), so they are state class TOTAL with this
+    last_reset, not TOTAL_INCREASING (where any drop counts as a new cycle
+    and its value is added again).
+    """
+    return dt_util.start_of_local_day()
 
 
 class PetlibroEntity(CoordinatorEntity[PetlibroCoordinator]):

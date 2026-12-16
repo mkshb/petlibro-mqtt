@@ -160,7 +160,7 @@ SENSORS: tuple[PetlibroSensorDescription, ...] = (
     PetlibroSensorDescription(
         key="unassigned_visits_today",
         translation_key="unassigned_visits_today",
-        state_class=SensorStateClass.TOTAL_INCREASING,
+        state_class=SensorStateClass.TOTAL,
         value_fn=lambda state: state.unassigned_today(),
         attributes_fn=_unassigned_attributes,
     ),
@@ -204,19 +204,19 @@ PET_SENSORS: tuple[PetlibroPetSensorDescription, ...] = (
     PetlibroPetSensorDescription(
         key="visits_today",
         translation_key="pet_visits_today",
-        state_class=SensorStateClass.TOTAL_INCREASING,
+        state_class=SensorStateClass.TOTAL,
         value_fn=lambda state, pet: state.visits_today(pet.id),
     ),
     PetlibroPetSensorDescription(
         key="urinations_today",
         translation_key="pet_urinations_today",
-        state_class=SensorStateClass.TOTAL_INCREASING,
+        state_class=SensorStateClass.TOTAL,
         value_fn=lambda state, pet: state.visits_today(pet.id, "urinations"),
     ),
     PetlibroPetSensorDescription(
         key="defecations_today",
         translation_key="pet_defecations_today",
-        state_class=SensorStateClass.TOTAL_INCREASING,
+        state_class=SensorStateClass.TOTAL,
         value_fn=lambda state, pet: state.visits_today(pet.id, "defecations"),
     ),
     PetlibroPetSensorDescription(

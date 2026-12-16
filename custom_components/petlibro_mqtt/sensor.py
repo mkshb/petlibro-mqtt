@@ -9,6 +9,7 @@ from homeassistant.components.sensor import (
     SensorDeviceClass,
     SensorEntity,
     SensorEntityDescription,
+    SensorStateClass,
 )
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
@@ -18,7 +19,7 @@ from homeassistant.helpers.typing import StateType
 from .cloud_mqtt import CloudStatus
 from .coordinator import PetlibroConfigEntry, PetlibroCoordinator
 from .descriptions import PetlibroSensorDescription
-from .entity import PetlibroEntity
+from .entity import PetlibroEntity, day_start
 from .pet_entities import async_setup_pet_sensors, is_pets_entry
 from .recording_entities import recording_sensors
 
@@ -70,6 +71,13 @@ class PetlibroSensor(PetlibroEntity, SensorEntity):
     def native_value(self) -> StateType | datetime:
         """Current value."""
         return self.entity_description.value_fn(self.coordinator.data)
+
+    @property
+    def last_reset(self) -> datetime | None:
+        """Start of the local day for daily counts (state class TOTAL)."""
+        if self.entity_description.state_class is SensorStateClass.TOTAL:
+            return day_start()
+        return None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:

@@ -307,6 +307,14 @@ async def test_visits_per_pet(
     # No detection during that visit: no weight from it.
     assert hass.states.get("sensor.cat_a_weight_luma_f00d").state == "unknown"
 
+    # Daily counts can go down within a day (late findings): state class
+    # total with the start of the local day as last_reset, so a drop is a
+    # negative change in the statistics, not a new cycle.
+    for entity_id in ("sensor.cat_a_visits_today", "sensor.cat_a_visits_today_luma"):
+        attributes = hass.states.get(entity_id).attributes
+        assert attributes["state_class"] == "total"
+        assert attributes["last_reset"] == "2026-12-15T00:00:00+01:00"
+
     # Midnight (local time): today starts at 0, the last visit stays.
     freezer.move_to("2026-12-15 23:59:30+01:00")
     await _fire(hass, _heartbeat(SERIAL), _heartbeat(SERIAL_2))
@@ -316,6 +324,9 @@ async def test_visits_per_pet(
     await hass.async_block_till_done()
     assert hass.states.get("sensor.cat_a_visits_today").state == "0"
     assert hass.states.get("sensor.cat_a_visits_today_luma").state == "0"
+    # A new day: a new cycle for the statistics.
+    attributes = hass.states.get("sensor.cat_a_visits_today").attributes
+    assert attributes["last_reset"] == "2026-12-16T00:00:00+01:00"
     assert hass.states.get("sensor.cat_a_weight_luma").state == "4.53"
 
     # Kept over a restart of the entry.

@@ -14,6 +14,12 @@
 
 ### Fixed
 
+- Long-term statistics of the daily counts (visits, urinations,
+  defecations, unassigned visits today): they can go down within a day
+  (late findings correct them, a visit is taken back), which state class
+  `total_increasing` reads as a new cycle, adding the value again. They are
+  now state class `total` with the start of the local day as `last_reset`.
+  Existing statistics are kept; past days may still hold such extra counts.
 - A recording no longer takes the cat of an earlier visit: when the
   device's verdict on the previous visit comes while the next one is
   recorded (the cat came back quickly, or late messages after a reconnect),
