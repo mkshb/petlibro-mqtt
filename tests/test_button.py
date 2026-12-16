@@ -240,18 +240,25 @@ async def test_start_refused_while_running(
     assert _actions(sent) == ["STOP_LEVELING"]
 
 
-async def test_waste_actions_need_the_bin(
+async def test_starts_need_the_bin(
     hass: HomeAssistant, mqtt_mock: MqttMockHAClient, config_entry: MockConfigEntry
 ) -> None:
     await _setup(hass, config_entry)
     _push(hass, rubbishInplaceState=False)
     await hass.async_block_till_done()
     sent = _device(hass, mqtt_mock, iter([0]))
-    for entity_id in ("button.luma_clean", "button.luma_empty_all_litter"):
+    # The device refuses every start without the bin, leveling too.
+    for entity_id in (
+        "button.luma_clean",
+        "button.luma_empty_all_litter",
+        "button.luma_level_litter",
+    ):
         with pytest.raises(HomeAssistantError) as err:
             await _press(hass, entity_id)
         assert err.value.translation_key == "waste_bin_missing"
-    # Leveling turns nothing into the bin.
+    assert _actions(sent) == []
+    _push(hass, rubbishInplaceState=True)
+    await hass.async_block_till_done()
     await _press(hass, "button.luma_level_litter")
     assert _actions(sent) == ["LEVELING"]
 

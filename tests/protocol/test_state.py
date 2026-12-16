@@ -395,19 +395,18 @@ def test_camera_uid_from_start_event() -> None:
 
 def test_start_blocker() -> None:
     state = DeviceState(attributes={"deviceExecState": "NORMAL"})
-    assert state.start_blocker("CLEAN") is None
+    assert state.start_blocker() is None
     # Unknown presence does not block (it comes only as a change).
     state.attributes["weightPottyPetState"] = True
-    assert state.start_blocker("LEVELING") == "cat_inside"
+    assert state.start_blocker() == "cat_inside"
     state.attributes["weightPottyPetState"] = False
+    # Without the bin the device refuses every start (code 2056).
     state.attributes["rubbishInplaceState"] = False
-    assert state.start_blocker("CLEAN") == "waste_bin_missing"
-    assert state.start_blocker("EMPTY") == "waste_bin_missing"
-    assert state.start_blocker("LEVELING") is None
+    assert state.start_blocker() == "waste_bin_missing"
     state.attributes["rubbishInplaceState"] = True
     state.attributes.update(deviceExecState="EXEC", deviceAction="CLEAN")
-    assert state.start_blocker("EMPTY") == "operation_running"
-    assert DeviceState().start_blocker("CLEAN") == "state_unknown"
+    assert state.start_blocker() == "operation_running"
+    assert DeviceState().start_blocker() == "state_unknown"
 
 
 def _full(sent: int, **fields: Any) -> dict[str, Any]:

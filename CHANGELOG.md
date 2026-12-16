@@ -121,7 +121,7 @@
 - Clean, level and empty are refused, with a clear message, while the
   device's current state is not known (offline, or only the saved state
   after a restart), while an operation runs, while a cat is inside, and
-  (clean, empty) while the waste bin is out. This holds for buttons, cards
+  while the waste bin is out. This holds for buttons, cards
   and automations. One start at a time; cancel no longer waits behind a
   start that waits for the device, and without a current state it tries
   every stop. The Luma card shows unknown litter and waste bin states as

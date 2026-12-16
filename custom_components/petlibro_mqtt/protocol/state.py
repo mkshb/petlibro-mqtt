@@ -12,7 +12,7 @@ from enum import StrEnum
 import time
 from typing import Any
 
-from .commands import STOP_PREFIX, WASTE_ACTIONS
+from .commands import STOP_PREFIX
 from .messages import Direction, Message
 from .pets import Pet
 from .visits import (
@@ -204,15 +204,15 @@ class DeviceState:
         remaining = GRACE_SECONDS - (self.clock() - since)
         return remaining if remaining > 0 else None
 
-    def start_blocker(self, action: str) -> str | None:
-        """Why `action` should not start now, None if nothing speaks against it.
+    def start_blocker(self) -> str | None:
+        """Why an action should not start now, None if nothing speaks against it.
 
         Only what the device reports itself: an operation that runs (or is
         paused or returning), the cat on the scale (`weightPottyPetState`,
-        "Cat inside"), the waste bin out (`rubbishInplaceState`) for actions
-        that turn waste into it. The device keeps its own safety checks; this
-        does not replace them. "Cat inside" comes only as a change, not in
-        the full state: unknown does not block.
+        "Cat inside"), the waste bin out (`rubbishInplaceState`; the device
+        then refuses every start, leveling too, with code 2056). The device
+        keeps its own safety checks; this does not replace them. "Cat inside"
+        comes only as a change, not in the full state: unknown does not block.
         """
         activity = self.stable_activity()
         if activity is None:
@@ -221,10 +221,7 @@ class DeviceState:
             return "operation_running"
         if self.attributes.get("weightPottyPetState") is True:
             return "cat_inside"
-        if (
-            action in WASTE_ACTIONS
-            and self.attributes.get("rubbishInplaceState") is False
-        ):
+        if self.attributes.get("rubbishInplaceState") is False:
             return "waste_bin_missing"
         return None
 

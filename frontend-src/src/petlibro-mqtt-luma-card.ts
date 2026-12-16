@@ -84,7 +84,7 @@ const EN = {
   doClean: "Clean", doLevel: "Level", doEmpty: "Empty all", doCancel: "Cancel",
   litter: "Litter", wasteBin: "Waste bin", filter: "Filter",
   ok: "OK", low: "Low", full: "Full", missing: "Missing", unknown: "Unknown", due: "Due", inDays: "in {n} d", today: "today",
-  notWhileCat: "Not while a cat is inside.", notWithoutBin: "Cleaning and emptying need the waste bin in place.",
+  notWhileCat: "Not while a cat is inside.", notWithoutBin: "Nothing starts without the waste bin in place.",
   lastClean: "Last cleaned {t}", never: "Not cleaned yet", offline: "Offline", catInside: "Cat inside",
   live: "Live", stop: "Stop", sleepSettings: "Sleep mode settings", sleepOn: "Sleep mode is on", noPicture: "No camera picture", cameraOff: "Camera off",
   confirmEmpty: "Empty all litter from the drum into the waste bin?",
@@ -104,7 +104,7 @@ const DE: Text = {
   doClean: "Reinigen", doLevel: "Nivellieren", doEmpty: "Alles leeren", doCancel: "Abbrechen",
   litter: "Streu", wasteBin: "Abfallbehälter", filter: "Filter",
   ok: "OK", low: "Niedrig", full: "Voll", missing: "Fehlt", unknown: "Unbekannt", due: "Fällig", inDays: "in {n} T.", today: "heute",
-  notWhileCat: "Nicht, solange eine Katze drin ist.", notWithoutBin: "Reinigen und Leeren brauchen den eingesetzten Abfallbehälter.",
+  notWhileCat: "Nicht, solange eine Katze drin ist.", notWithoutBin: "Ohne eingesetzten Abfallbehälter startet nichts.",
   lastClean: "Zuletzt gereinigt {t}", never: "Noch nicht gereinigt", offline: "Offline", catInside: "Katze drin",
   live: "Live", stop: "Stopp", sleepSettings: "Schlafmodus-Einstellungen", sleepOn: "Schlafmodus ist an", noPicture: "Kein Kamerabild", cameraOff: "Kamera aus",
   confirmEmpty: "Die gesamte Streu aus der Trommel in den Abfallbehälter entleeren?",
@@ -538,12 +538,11 @@ class PetlibroMqttLumaCard extends HTMLElement implements States {
       </div>`;
 
     // The integration refuses these starts too; the card says why up front.
-    const cat = this.on("catInside") ? t.notWhileCat : "";
-    const bin = cat || (missing ? t.notWithoutBin : "");
-    const blocked = busy ? "" : cat || bin;
+    // Without the bin the device itself refuses every start, leveling too.
+    const blocked = busy ? "" : this.on("catInside") ? t.notWhileCat : missing ? t.notWithoutBin : "";
     const actions = busy
       ? `<div class="actions">${this._action("cancel", t.doCancel, true)}</div>`
-      : `<div class="actions">${this._action("clean", t.doClean, true, bin)}${this._action("level", t.doLevel, false, cat)}${this._action("empty", t.doEmpty, false, bin)}</div>
+      : `<div class="actions">${this._action("clean", t.doClean, true, blocked)}${this._action("level", t.doLevel, false, blocked)}${this._action("empty", t.doEmpty, false, blocked)}</div>
         ${blocked ? `<div class="blocked">${esc(blocked)}</div>` : ""}`;
 
     const tabs = TAB_IDS.filter((id) => TABS[id].some(([, rows]) => rows.some(([role]) => map[role])));

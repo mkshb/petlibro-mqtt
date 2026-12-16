@@ -25,9 +25,8 @@ ACTION_LEVELING = "LEVELING"
 ACTION_EMPTY = "EMPTY"
 STOP_PREFIX = "STOP_"
 STOPPABLE_ACTIONS = (ACTION_CLEAN, ACTION_EMPTY, ACTION_LEVELING)
-# Actions that start the drum, and those that turn waste into the bin.
+# Actions that start the drum.
 START_ACTIONS = frozenset({ACTION_CLEAN, ACTION_EMPTY, ACTION_LEVELING})
-WASTE_ACTIONS = frozenset({ACTION_CLEAN, ACTION_EMPTY})
 
 
 @dataclass(frozen=True, slots=True)

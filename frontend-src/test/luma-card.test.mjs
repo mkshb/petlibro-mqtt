@@ -123,9 +123,9 @@ test("starts are disabled with a reason while a cat is inside or the bin is out"
   hass = hass.set("binary_sensor.luma_cat_inside", "off");
   card.hass = hass;
   card.hass = hass.set("binary_sensor.luma_waste_bin_missing", "on");
-  // Leveling turns nothing into the bin.
-  assert.deepEqual($$(card, ".action").map((b) => b.disabled), [true, false, true]);
-  assert.match($(card, ".blocked").textContent, /waste bin/);
+  // Without the bin the device refuses every start, leveling too.
+  assert.deepEqual($$(card, ".action").map((b) => b.disabled), [true, true, true]);
+  assert.equal($(card, ".blocked").textContent, "Nothing starts without the waste bin in place.");
 });
 
 test("one press at a time until the device answered", async () => {

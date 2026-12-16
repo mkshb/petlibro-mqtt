@@ -159,7 +159,7 @@ var EN = {
   inDays: "in {n} d",
   today: "today",
   notWhileCat: "Not while a cat is inside.",
-  notWithoutBin: "Cleaning and emptying need the waste bin in place.",
+  notWithoutBin: "Nothing starts without the waste bin in place.",
   lastClean: "Last cleaned {t}",
   never: "Not cleaned yet",
   offline: "Offline",
@@ -222,7 +222,7 @@ var DE = {
   inDays: "in {n} T.",
   today: "heute",
   notWhileCat: "Nicht, solange eine Katze drin ist.",
-  notWithoutBin: "Reinigen und Leeren brauchen den eingesetzten Abfallbehälter.",
+  notWithoutBin: "Ohne eingesetzten Abfallbehälter startet nichts.",
   lastClean: "Zuletzt gereinigt {t}",
   never: "Noch nicht gereinigt",
   offline: "Offline",
@@ -623,10 +623,8 @@ var PetlibroMqttLumaCard = class extends HTMLElement {
         ${this._tile(map.binMissing ? "binMissing" : "binFull", t.wasteBin, binValue, missing === true || full === true, binValue === t.unknown)}
         ${this._tile("filter", t.filter, filterValue, filterWarn)}
       </div>`;
-    const cat = this.on("catInside") ? t.notWhileCat : "";
-    const bin = cat || (missing ? t.notWithoutBin : "");
-    const blocked = busy ? "" : cat || bin;
-    const actions = busy ? `<div class="actions">${this._action("cancel", t.doCancel, true)}</div>` : `<div class="actions">${this._action("clean", t.doClean, true, bin)}${this._action("level", t.doLevel, false, cat)}${this._action("empty", t.doEmpty, false, bin)}</div>
+    const blocked = busy ? "" : this.on("catInside") ? t.notWhileCat : missing ? t.notWithoutBin : "";
+    const actions = busy ? `<div class="actions">${this._action("cancel", t.doCancel, true)}</div>` : `<div class="actions">${this._action("clean", t.doClean, true, blocked)}${this._action("level", t.doLevel, false, blocked)}${this._action("empty", t.doEmpty, false, blocked)}</div>
         ${blocked ? `<div class="blocked">${esc(blocked)}</div>` : ""}`;
     const tabs = TAB_IDS.filter((id) => TABS[id].some(([, rows2]) => rows2.some(([role]) => map[role])));
     if (!tabs.includes(this._tab) && tabs[0]) this._tab = tabs[0];

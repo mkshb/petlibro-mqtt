@@ -220,7 +220,8 @@ into the state, not replace it.
     `tareValue` 36.2), `reidScore` and `fusedScore` 0, no pet ID. The cloud
     answered `code 0` (earlier, without the pet, `1001 "pets is empty"`).
   - `devicePausedReasonList` names why auto clean waits: 9 while something
-    is near, 12 while a cat is inside.
+    is near, 12 while a cat is inside, 15 from the cat on the scale (meaning
+    not fully known), 5 while the waste bin is out.
   - `tareValue` is a float; the weights in `content` are whole grams
     including the tare.
   - No `PET_PROFILE_SERVICE` came in the 90 s after the visit.
@@ -315,6 +316,12 @@ Seen: `CLEAN`, `LEVELING`, `STOP_LEVELING`, `EMPTY`. The app defines
 `OPEN_DOOR`, `CLOSE_DOOR`, and `STOP_`/`SUSPEND_`/`RESTART_` for `CLEAN`,
 `EMPTY` and `LEVELING`. There is no plain `STOP` and no `VACUUM`. `PURIFY` is
 refused.
+
+With the waste bin out (`rubbishInplaceState: false`) the device refuses
+every start, `LEVELING` too, with `code: 2056` (no `msg`). While the bin was
+out `devicePausedReasonList` held 5 (bin out) and 15, which came with
+`weightPottyPetState: true` and stayed after the visit; both went away
+together when the bin was put back, and the next `LEVELING` was taken.
 
 ### Settings: `ATTR_SET_SERVICE`
 

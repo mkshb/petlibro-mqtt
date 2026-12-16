@@ -326,9 +326,7 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
                 translation_domain=DOMAIN, translation_key="command_pending"
             )
         async with self._start_lock:
-            reason = (
-                "state_unknown" if not self.live else self.data.start_blocker(action)
-            )
+            reason = "state_unknown" if not self.live else self.data.start_blocker()
             if reason is not None:
                 raise HomeAssistantError(
                     translation_domain=DOMAIN,
