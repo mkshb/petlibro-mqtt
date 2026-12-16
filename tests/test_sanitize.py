@@ -45,7 +45,7 @@ def test_secret_values_under_harmless_keys() -> None:
         "192.168.7.20",
     ):
         assert leak not in text
-    assert sanitize.FAKE_SERIAL in text
+    assert "LB0102030000DEADBEEF" in text
 
 
 def test_pet_names_get_stand_ins() -> None:
@@ -56,3 +56,24 @@ def test_pet_names_get_stand_ins() -> None:
     again = sanitize.scrub({"petId": 1, "name": "Minka"}, None, pets)
     assert first["pets"][0]["name"] == again["name"] == "Pet 1"
     assert "Minka" not in json.dumps([first, again])
+
+
+def test_fountain_serial_mac_and_wifi() -> None:
+    """Fountain serials keep their type prefix; the MAC has no separators."""
+    serial = "WF04" + "0A1B2C3D4E5F6A7B"
+    payload = {
+        "cmd": "DEVICE_START_EVENT",
+        "msgId": f"{serial}1797445590000",
+        "mac": "a1b2c3d4e5f6",
+        "wifiSsid": "Home Network",
+        "softwareVersion": "0.3.62",
+    }
+    clean = sanitize.scrub(payload)
+    text = json.dumps(clean)
+    for leak in (serial, "a1b2c3d4e5f6", "Home Network"):
+        assert leak not in text
+    assert clean["msgId"] == "WF0402030000DEADBEEF1797445590000"
+    assert clean["softwareVersion"] == "0.3.62"
+    assert sanitize.fake_serials(f"dl/PLWF116/{serial}/device/event/post") == (
+        "dl/PLWF116/WF0402030000DEADBEEF/device/event/post"
+    )

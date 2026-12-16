@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""Turn a raw Luma MQTT capture into a fixture that is safe to commit.
+"""Turn a raw PETLIBRO MQTT capture into a fixture that is safe to commit.
 
-A raw capture (luma_capture_*.jsonl from local_capture.py or
+A raw capture (*_capture_*.jsonl from local_capture.py or
 luma_capture_proxy.py) contains secrets: short-lived AWS keys, the device's
 HTTP token, pre-signed upload URLs, the serial number, the TUTK UID, the MAC
 address and the Wi-Fi name. This script:
 
   - drops exact duplicates (same direction, topic and payload; bridges can
     echo messages). The msgId alone is not unique, see docs/protocol.md,
-  - replaces the serial number everywhere (topics, msgIds, paths) by a fake one,
+  - replaces the serial number everywhere (topics, msgIds, paths) by a fake one
+    that keeps the model prefix (LB01..., WF04...),
   - replaces secret or personal values by "<redacted>",
   - keeps everything else unchanged, so the fixture still exercises the parser.
 
@@ -25,11 +26,13 @@ import os
 import re
 import sys
 
-FAKE_SERIAL = "LB0102030000DEADBEEF"
+# A fake serial keeps the first four characters (device type) of the real one.
+FAKE_SERIAL_TAIL = "02030000DEADBEEF"
 FAKE_UID = "AAAAAAAAAAAAAAAAAAAA"
 FAKE_MAC = "00:00:00:00:00:00"
 
-SERIAL_RE = re.compile(r"LB[0-9A-F]{18}")
+# Serial numbers: litter boxes (LB), fountains (WF), feeders (AF).
+SERIAL_RE = re.compile(r"(?:LB|WF|AF)[0-9A-F]{18}")
 # Private LAN addresses (e.g. the DNS list in DIAG_LOG_REPORT_EVENT).
 PRIVATE_IP_RE = re.compile(
     r"\b(?:10|192\.168|172\.(?:1[6-9]|2\d|3[01]))(?:\.\d{1,3}){2,3}\b"
@@ -62,6 +65,11 @@ SECRET_VALUE_RES = (
     re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+"),  # e-mail
 )
 MAC_RE = re.compile(r"\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b")
+
+
+def fake_serials(text):
+    """Replace every serial number by a fake one of the same device type."""
+    return SERIAL_RE.sub(lambda m: m.group(0)[:4] + FAKE_SERIAL_TAIL, text)
 
 
 def _secret_key(key):
@@ -100,7 +108,7 @@ def scrub(value, key=None, pets=None):
         for pattern in SECRET_VALUE_RES:
             value = pattern.sub("<redacted>", value)
         value = MAC_RE.sub(FAKE_MAC, value)
-        return PRIVATE_IP_RE.sub("192.0.2.1", SERIAL_RE.sub(FAKE_SERIAL, value))
+        return PRIVATE_IP_RE.sub("192.0.2.1", fake_serials(value))
     return value
 
 
@@ -132,7 +140,7 @@ def main() -> int:
                 "ts": rec.get("ts"),
                 "hms": rec.get("hms"),
                 "dir": rec.get("dir"),
-                "topic": SERIAL_RE.sub(FAKE_SERIAL, rec.get("topic", "")),
+                "topic": fake_serials(rec.get("topic", "")),
                 "payload": scrub(payload, None, pets),
             }
             dst.write(json.dumps(clean, ensure_ascii=False) + "\n")
