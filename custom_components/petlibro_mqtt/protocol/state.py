@@ -26,6 +26,7 @@ from .visits import (
     WeightLog,
     potty_event,
 )
+from .water import WaterScale
 
 # Keys every payload carries. They are not device attributes.
 META_KEYS = frozenset({"cmd", "ts", "msgId", "seq", "code", "msg", "linkId"})
@@ -110,6 +111,8 @@ class DeviceState:
     visits: dict[int, PetVisits] = field(default_factory=dict)
     # Visits the device gave to no pet (no PET_POTTY_EVENT).
     unassigned: UnassignedVisits = field(default_factory=UnassignedVisits)
+    # Scale and radar of a fountain, from WATER_CAP_EVENT.
+    water: WaterScale = field(default_factory=WaterScale)
     # Seconds clock for the pause grace period. Not part of the state.
     clock: Callable[[], float] = field(
         default=time.monotonic, repr=False, compare=False
@@ -297,6 +300,8 @@ class DeviceState:
             case "DEVICE_WEIGHT_EVENT":
                 self._weights.add_scale(payload)
                 self._update_late(payload)
+            case "WATER_CAP_EVENT":
+                self.water.add(payload.get("content"))
         activity = self.activity
         if activity is Activity.PAUSED:
             if self._paused_since is None:
@@ -554,6 +559,7 @@ class DeviceState:
             self.last_clean,
             repr({pet: v.as_dict() for pet, v in sorted(self.visits.items())}),
             repr(self.unassigned.as_dict()),
+            repr(self.water.as_dict()),
         )
 
     def as_dict(self) -> dict[str, Any]:
@@ -571,6 +577,7 @@ class DeviceState:
             "pets": None if self.pets is None else [pet.as_dict() for pet in self.pets],
             "visits": {str(pet): v.as_dict() for pet, v in self.visits.items()},
             "unassigned": self.unassigned.as_dict(),
+            "water": self.water.as_dict(),
         }
 
     @classmethod
@@ -598,6 +605,7 @@ class DeviceState:
                 if str(key).isdigit() and (restored := PetVisits.from_dict(value)):
                     state.visits[int(key)] = restored
         state.unassigned = UnassignedVisits.from_dict(data.get("unassigned"))
+        state.water = WaterScale.from_dict(data.get("water"))
         if state.activity is Activity.PAUSED:
             # Paused before the restart: no grace period, show it right away.
             state._paused_since = float("-inf")

@@ -37,6 +37,7 @@ from .ntp import (
 )
 from .pets import Pet, pets_from_profile
 from .state import Activity, DeviceState, settings_payload
+from .water import WaterScale
 
 __all__ = [
     "ACTION_CLEAN",
@@ -73,4 +74,5 @@ __all__ = [
     "TimeAnswerer",
     "TimeAnswers",
     "time_reply",
+    "WaterScale",
 ]

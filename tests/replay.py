@@ -31,3 +31,14 @@ def device_messages(fixture: Path = FIXTURE) -> Iterator[tuple[float, str, str]]
     for ts, topic, payload in load_capture(fixture):
         if topic.startswith("dl/") and topic.endswith("/post"):
             yield ts, topic, payload
+
+
+# Dockstream 2 Cordless (PLWF116), firmware 0.3.29: every setting in the app,
+# filter reset, container lifted, taken off power (restart), water taken out
+# on battery.
+FIXTURE_FOUNTAIN = FIXTURES / "plwf116_capture.jsonl"
+# The same fountain: update to firmware 0.3.62 (OTA_*), restart, scale
+# calibration (WEIGHT_CLR_SERVICE), pump mode changed, power cycled.
+FIXTURE_FOUNTAIN_UPDATE = FIXTURES / "plwf116_update.jsonl"
+FOUNTAIN_SERIAL = "WF0402030000DEADBEEF"
+FOUNTAIN_MODEL = "PLWF116"
