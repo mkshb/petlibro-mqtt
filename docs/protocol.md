@@ -57,6 +57,21 @@ messages sent in the same millisecond (for example an `ATTR_PUSH_EVENT` and a
 `DEVICE_BENEFITS_EVENT`). Reconnects can deliver the same message twice, so
 deduplicate on topic plus the whole payload, not on the msgId.
 
+**Late messages after a reconnect.** `seq` counts up in the order the device
+sends (it starts again at 0 after a boot), `ts` is when a message was made.
+After a reconnect on 2026-12-14 the device first sent new messages and then
+the ones it had queued while disconnected: full `ATTR_PUSH_EVENT`s with `ts`
+7 s older than the snapshot before them (`seq` 5537-5540 after 5536). So the
+integration keeps the device time of every field and takes a value only if
+it is not older than the field's (`protocol/state.py`); a late snapshot does
+not remove fields either. `DEVICE_START_EVENT` (a boot) and a step back of
+more than a day (a corrected clock) start the times over. Visits are counted
+once by their `startTime`, also when they come late; a late visit counts for
+its own day and does not become the "last visit". A message the broker marks
+as retained is never live (MQTT sets the flag only for stored messages handed
+to a new subscription) and is ignored; the device was not seen to retain
+anything.
+
 **Duplicate delivery through the shared session.** A bridge or relay logs in
 with the device's client id and a persistent session, so it shares the session
 the device used when it was connected to the cloud directly. That session kept

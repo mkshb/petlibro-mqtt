@@ -197,6 +197,11 @@ class CloudRelay:
     @callback
     def _async_message_from_device(self, msg: mqtt.ReceiveMessage) -> None:
         assert self._connection is not None
+        if msg.retain:
+            # Stored on the broker, not sent by the device now (see the
+            # coordinator): never pass it to the cloud as the device.
+            self.dropped_count += 1
+            return
         payload = msg.payload
         if isinstance(payload, str):
             payload = payload.encode()

@@ -69,7 +69,12 @@ def test_state_counts_visits_per_local_day() -> None:
         )
     )
     assert state.visits[7] == PetVisits(
-        last_start=START, last_duration=11, last_weight=552.3, day="D1", count=1
+        last_start=START,
+        last_duration=11,
+        last_weight=552.3,
+        day="D1",
+        count=1,
+        recent=[START],
     )
     assert state.visits_today(7) == 1
     # Resent: not counted again.
@@ -303,3 +308,50 @@ def test_short_presence_or_working_device_is_no_visit() -> None:
     # Off without on (after a restart): nothing to measure.
     _presence(state, False, START + 30_000, "p5")
     assert state.unassigned.count == 0
+
+
+def test_late_visit_counted_once_and_not_the_last() -> None:
+    """A visit queued while disconnected comes after a newer one."""
+    state = DeviceState()
+    state.day_of = lambda ms: "D1"
+    state.wall_clock = lambda: START / 1000
+
+    def visit(start: int, msg_id: str) -> None:
+        state.apply(
+            _message(
+                {
+                    "cmd": "PET_POTTY_EVENT",
+                    "startTime": start,
+                    "duration": 20,
+                    "petId": 7,
+                },
+                msg_id,
+            )
+        )
+
+    visit(START + 60_000, "newer")
+    visit(START, "older")
+    assert state.visits_today(7) == 2
+    assert state.visits[7].last_start == START + 60_000
+    # Both again (redelivery): no more counts.
+    visit(START, "older-again")
+    visit(START + 60_000, "newer-again")
+    assert state.visits_today(7) == 2
+    # Saved and restored: still counted once.
+    restored = DeviceState.from_dict(state.as_dict())
+    restored.day_of, restored.wall_clock = state.day_of, state.wall_clock
+    restored.apply(
+        _message(
+            {"cmd": "PET_POTTY_EVENT", "startTime": START, "duration": 20, "petId": 7},
+            "after-restart",
+        )
+    )
+    assert restored.visits_today(7) == 2
+
+
+def test_visits_saved_before_recent_existed() -> None:
+    old = {"last_start": START, "count": 3, "day": "D1"}
+    visits = PetVisits.from_dict(old)
+    assert visits is not None
+    assert visits.counted(START)
+    assert not visits.counted(START + 1)

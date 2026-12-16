@@ -14,6 +14,12 @@
 
 ### Fixed
 
+- Messages the Luma queued while disconnected and sends after newer ones
+  (seen after a reconnect) no longer turn back newer values: every field
+  keeps the device time of its value. A boot or a corrected clock starts
+  over. A late visit is still counted, once, for its own day. Retained
+  messages on the broker no longer make the device look online and are not
+  passed to the cloud.
 - Clean, level and empty are refused, with a clear message, while the
   device's current state is not known (offline, or only the saved state
   after a restart), while an operation runs, while a cat is inside, and

@@ -31,6 +31,8 @@ KEEP_SAMPLES = 256
 KEEP_SERIES = 64
 # Data that arrives this long after the visit still counts for it.
 LATE_WEIGHT_MS = 60_000
+# Visits remembered per pet to count each one once.
+RECENT_VISITS = 16
 # A cat on the scale this long without PET_POTTY_EVENT is a visit the device
 # gave to no pet. Shorter ones were a paw or the drum (seen: 1-3 s).
 MIN_UNASSIGNED_S = 5
@@ -71,6 +73,19 @@ class PetVisits:
     count: int = 0
     urinations: int = 0
     defecations: int = 0
+    # Start times (ms) of the visits counted last, newest last: a visit is
+    # counted once, also when it comes again or late (after a reconnect the
+    # device sends what it queued after newer messages).
+    recent: list[int] = field(default_factory=list)
+
+    def counted(self, start: int) -> bool:
+        """True if the visit starting at `start` was counted already."""
+        return start in self.recent
+
+    def remember(self, start: int) -> None:
+        """Note a counted visit; keeps the last RECENT_VISITS."""
+        self.recent.append(start)
+        del self.recent[:-RECENT_VISITS]
 
     def as_dict(self) -> dict[str, Any]:
         """Serialize for storage."""
@@ -84,6 +99,7 @@ class PetVisits:
             "count": self.count,
             "urinations": self.urinations,
             "defecations": self.defecations,
+            "recent": list(self.recent),
         }
 
     @classmethod
@@ -108,6 +124,11 @@ class PetVisits:
             visits.last_findings = [f for f in findings if isinstance(f, str)]
         if isinstance(day := data.get("day"), str):
             visits.day = day
+        if isinstance(recent := data.get("recent"), list):
+            visits.recent = [s for s in recent if _int(s)][-RECENT_VISITS:]
+        elif visits.last_start is not None:
+            # Saved before "recent" existed: at least the last visit.
+            visits.recent = [visits.last_start]
         return visits
 
     def kinds(self) -> set[str]:

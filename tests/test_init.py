@@ -57,6 +57,21 @@ async def test_unavailable_until_device_is_heard(
     assert hass.states.get("binary_sensor.luma_connectivity").state == STATE_OFF
 
 
+async def test_retained_message_is_not_a_sign_of_life(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, config_entry: MockConfigEntry
+) -> None:
+    """A broker marks only stored messages as retained: old by definition."""
+    await _setup(hass, config_entry)
+    heartbeat = json.dumps({"cmd": "HEARTBEAT", "msgId": "h1", "rssi": -40})
+    topic = f"dl/{MODEL}/{SERIAL}/device/heart/post"
+    async_fire_mqtt_message(hass, topic, heartbeat, retain=True)
+    await hass.async_block_till_done()
+    assert hass.states.get("binary_sensor.luma_connectivity").state == STATE_OFF
+    async_fire_mqtt_message(hass, topic, heartbeat)
+    await hass.async_block_till_done()
+    assert hass.states.get("binary_sensor.luma_connectivity").state == STATE_ON
+
+
 async def test_replay_capture(
     hass: HomeAssistant, mqtt_mock: MqttMockHAClient, config_entry: MockConfigEntry
 ) -> None:

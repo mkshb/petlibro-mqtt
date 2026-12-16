@@ -34,6 +34,14 @@ META_KEYS = frozenset({"cmd", "ts", "msgId", "seq", "code", "msg", "linkId"})
 # (about 120 fields). Incremental pushes carry one to five fields.
 FULL_PUSH_MIN_KEYS = 50
 
+# After a reconnect the device first sends new messages, then the ones it
+# queued while disconnected (2026-12-14: full snapshots 7 s older than the
+# one before them). `seq` counts in sending order, `ts` is when a message
+# was made. So a field takes a value only if its `ts` is not older than the
+# value it has. A step back of more than this is taken as a corrected clock,
+# not as an old message: the times start over.
+CLOCK_JUMP_MS = 24 * 3600 * 1000
+
 EXEC_NORMAL = "NORMAL"
 EXEC_RUNNING = "EXEC"
 EXEC_PAUSED = "PAUSED"
@@ -134,6 +142,10 @@ class DeviceState:
     _unassigned_undo: tuple[int, int, int | None, int | None] | None = field(
         default=None, repr=False, compare=False
     )
+    # Device time (ms) of each field's value, to keep newer values against
+    # messages that come late. Not saved: after a restart all values may be
+    # replaced.
+    _field_ts: dict[str, int] = field(default_factory=dict, repr=False, compare=False)
     _paused_since: float | None = field(default=None, repr=False, compare=False)
     # Set when an operation was stopped mid-run, until the grace period ends.
     _stopped_at: float | None = field(default=None, repr=False, compare=False)
@@ -230,6 +242,8 @@ class DeviceState:
         Nested objects are merged, as the device does with petAlgo.
         """
         _deep_merge(self.attributes, fields)
+        # Accepted now: a push made before the change must not undo it.
+        self._took(fields, int(self.wall_clock() * 1000))
 
     def note_stop_requested(self) -> None:
         """A STOP_* is about to be sent for the running operation."""
@@ -256,6 +270,8 @@ class DeviceState:
             case "DEVICE_EXECUTE_EVENT":
                 self._apply_execute(payload)
             case "DEVICE_START_EVENT":
+                # A new boot: its messages count, whatever came before.
+                self._field_ts.clear()
                 self.firmware = _str_or(payload.get("softwareVersion"), self.firmware)
                 self.hardware = _str_or(payload.get("hardwareVersion"), self.hardware)
                 uid = payload.get("uuid")
@@ -300,13 +316,18 @@ class DeviceState:
             self.unassigned.count = max(0, self.unassigned.count - 1)
             self.unassigned.last_start, self.unassigned.last_duration = undo[2:]
         visits = self.visits.setdefault(pet_id, PetVisits())
-        if visits.last_start is not None and start <= visits.last_start:
-            return  # the same visit again, or an old one
+        if visits.counted(start):
+            return  # the same visit again
+        visits.remember(start)
         day = self.day_of(start)
-        if visits.day != day:
+        if visits.day is None or day > visits.day:
             visits.day, visits.count = day, 0
             visits.urinations = visits.defecations = 0
-        visits.count += 1
+        if day == visits.day:
+            # A late visit of an earlier day does not change today's counts.
+            visits.count += 1
+        if visits.last_start is not None and start < visits.last_start:
+            return  # a late one: not the last visit
         visits.last_start = start
         visits.last_duration = duration
         visits.last_findings = []
@@ -395,26 +416,53 @@ class DeviceState:
             return 0
         return getattr(visits, what)
 
+    def _sent_at(self, payload: dict[str, Any]) -> int | None:
+        """The message's device time (ms), None if it has none.
+
+        A step back by more than CLOCK_JUMP_MS starts the field times over.
+        """
+        sent = payload.get("ts")
+        if not isinstance(sent, int) or isinstance(sent, bool) or sent <= 0:
+            return None
+        if self._field_ts and sent < max(self._field_ts.values()) - CLOCK_JUMP_MS:
+            self._field_ts.clear()
+        return sent
+
+    def _newer(self, key: str, sent: int | None) -> bool:
+        """True if a value sent at `sent` may replace the field's value."""
+        return sent is None or self._field_ts.get(key, 0) <= sent
+
+    def _took(self, keys: Any, sent: int | None) -> None:
+        if sent is not None:
+            for key in keys:
+                self._field_ts[key] = sent
+
     def _apply_push(self, payload: dict[str, Any]) -> None:
-        attrs = {k: v for k, v in payload.items() if k not in META_KEYS}
-        if len(attrs) >= FULL_PUSH_MIN_KEYS:
+        sent = self._sent_at(payload)
+        everything = {k: v for k, v in payload.items() if k not in META_KEYS}
+        full = len(everything) >= FULL_PUSH_MIN_KEYS
+        # Only fields that are not newer already: a late (queued) message
+        # must not turn back what a newer one said.
+        attrs = {k: v for k, v in everything.items() if self._newer(k, sent)}
+        if full and len(attrs) == len(everything):
             for key in self.full_keys - attrs.keys():
                 self.attributes.pop(key, None)
             self.full_keys = set(attrs)
         # The device signals the end of CLEAN and EMPTY by resetting the
         # clean-up point to 0. It does not push `deviceExecState` incrementally.
-        finished = (
-            len(attrs) < FULL_PUSH_MIN_KEYS
-            and attrs.get("cleanUpPoint") == 0
-            and self.is_running
-        )
+        finished = not full and attrs.get("cleanUpPoint") == 0 and self.is_running
         self.attributes.update(attrs)
-        if "weightPottyPetState" in attrs and len(attrs) < FULL_PUSH_MIN_KEYS:
+        self._took(attrs, sent)
+        if "weightPottyPetState" in attrs and not full:
             self._track_presence(attrs["weightPottyPetState"], payload.get("ts"))
         if finished:
             self._finish(self.attributes.get("deviceAction"), payload.get("ts"))
 
     def _apply_execute(self, payload: dict[str, Any]) -> None:
+        sent = self._sent_at(payload)
+        if not self._newer("deviceExecState", sent):
+            return  # an old event, sent late: the operation moved on
+        self._took(("deviceExecState", "deviceAction"), sent)
         step = payload.get("execStep")
         raw_action = payload.get("action")
         action = payload.get("deviceAction") or raw_action

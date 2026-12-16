@@ -430,6 +430,12 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
 
     @callback
     def _async_message_received(self, msg: mqtt.ReceiveMessage) -> None:
+        if msg.retain:
+            # A broker sets retain only for stored messages it hands to a new
+            # subscription, never for live ones: old by definition. It must
+            # not make the device look online.
+            _LOGGER.debug("%s: ignoring retained %s", self.display_name, msg.topic)
+            return
         message = parse_message(msg.topic, msg.payload)
         if message is None or message.topic.serial != self.serial:
             return

@@ -185,11 +185,16 @@ async def test_uplink_to_cloud(
     await hass.async_block_till_done()
     assert connection.published == [(HEART_POST, payload.encode())]
 
+    # A retained message is stored on the broker, not sent by the device now.
+    async_fire_mqtt_message(hass, HEART_POST, payload, retain=True)
+    await hass.async_block_till_done()
+    assert connection.published == [(HEART_POST, payload.encode())]
+
     diagnostics = await async_get_config_entry_diagnostics(hass, relay_entry)
     relay = diagnostics["cloud_relay"]
     assert relay["status"] == "connected"
     assert relay["uplink_count"] == 1
-    assert relay["dropped_count"] == 1
+    assert relay["dropped_count"] == 2
     assert "device-pass" not in json.dumps(diagnostics, default=str)
     assert "device-user" not in json.dumps(diagnostics, default=str)
 

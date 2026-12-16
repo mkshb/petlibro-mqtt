@@ -408,3 +408,58 @@ def test_start_blocker() -> None:
     state.attributes.update(deviceExecState="EXEC", deviceAction="CLEAN")
     assert state.start_blocker("EMPTY") == "operation_running"
     assert DeviceState().start_blocker("CLEAN") == "state_unknown"
+
+
+def _full(sent: int, **fields: Any) -> dict[str, Any]:
+    """A full ATTR_PUSH_EVENT (enough fields to count as a snapshot)."""
+    snapshot = {f"field{i}": i for i in range(60)}
+    snapshot.update(cmd="ATTR_PUSH_EVENT", ts=sent, deviceExecState="NORMAL")
+    snapshot.update(fields)
+    return snapshot
+
+
+def test_late_snapshot_does_not_turn_back_newer_values() -> None:
+    """2026-12-14: after a reconnect queued snapshots came after newer ones."""
+    state = DeviceState()
+    state.apply(_msg("event", _full(1_000, enableSound=True, onlyOld=1)))
+    state.apply(
+        _msg("event", {"cmd": "ATTR_PUSH_EVENT", "ts": 2_000, "enableSound": False})
+    )
+    # Queued while disconnected, sent after the newer push.
+    state.apply(_msg("event", _full(1_500, enableSound=True, lateField=7)))
+    assert state.attributes["enableSound"] is False
+    # Fields the late snapshot has newer values for are taken.
+    assert state.attributes["lateField"] == 7
+    # A late snapshot does not remove fields either.
+    assert state.attributes["onlyOld"] == 1
+
+
+def test_late_execute_event_does_not_restart_an_operation() -> None:
+    state = DeviceState(attributes={"deviceExecState": "NORMAL"})
+    start = {
+        "cmd": "DEVICE_EXECUTE_EVENT",
+        "execStep": "EXECUTE_START",
+        "action": "CLEAN",
+    }
+    end = {"cmd": "DEVICE_EXECUTE_EVENT", "execStep": "EXECUTE_END", "action": "CLEAN"}
+    state.apply(_msg("event", {**start, "ts": 1_000}))
+    state.apply(_msg("event", {**end, "ts": 2_000, "execTime": 2_000}))
+    assert state.activity is Activity.IDLE
+    state.apply(_msg("event", {**start, "ts": 1_000, "msgId": "again"}))
+    assert state.activity is Activity.IDLE
+
+
+def test_boot_and_clock_correction_start_the_times_over() -> None:
+    state = DeviceState()
+    push = {"cmd": "ATTR_PUSH_EVENT"}
+    state.apply(_msg("event", {**push, "ts": 5_000_000_000_000, "volume": 1}))
+    # Older, but from a new boot.
+    state.apply(_msg("event", {"cmd": "DEVICE_START_EVENT", "ts": 4_000_000_000_000}))
+    state.apply(_msg("event", {**push, "ts": 4_000_000_000_001, "volume": 2}))
+    assert state.attributes["volume"] == 2
+    # More than a day back without a boot: a corrected clock, taken.
+    state.apply(_msg("event", {**push, "ts": 3_000_000_000_000, "volume": 3}))
+    assert state.attributes["volume"] == 3
+    # Without a time stamp: taken.
+    state.apply(_msg("event", {**push, "volume": 4}))
+    assert state.attributes["volume"] == 4
