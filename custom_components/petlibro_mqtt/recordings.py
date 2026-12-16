@@ -17,9 +17,9 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 import json
 import logging
+import os
 from pathlib import Path
 import re
-import shutil
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -42,6 +42,9 @@ MIME_TYPES = {
 }
 EXTENSIONS = (*MIME_TYPES, "json")
 PART_SUFFIX = ".part.ts"
+# Files on their way: a JSON being written, an MP4 being remuxed.
+TMP_SUFFIX = ".tmp"
+PARTIAL_SUFFIX = ".partial.mp4"
 # A leftover of a recording that was cut off (crash, power loss).
 STALE_PART_AGE = 3600  # seconds
 
@@ -167,6 +170,16 @@ class ClipStore:
         result.sort(key=lambda clip: clip.key, reverse=True)
         return result
 
+    def readable(self, day: str, stem: str, ext: str) -> Path | None:
+        """The clip file to serve, if it is a regular file inside this
+        device's folder (not a symlink out of it). Executor."""
+        path = self.path(day, stem, ext)
+        if path is None or path.is_symlink() or not path.is_file():
+            return None
+        if not path.resolve().is_relative_to(self.directory.resolve()):
+            return None
+        return path
+
     def delete(self, day: str, stem: str) -> bool:
         """Remove a clip's files. False if there was no such clip."""
         found = False
@@ -198,13 +211,19 @@ class ClipStore:
         for day_dir in list(self.directory.iterdir()):
             if not day_dir.is_dir() or not DAY_RE.match(day_dir.name):
                 continue
-            if day_dir.name < oldest_kept:
-                deleted += len(list(day_dir.glob("*.mp4")))
-                shutil.rmtree(day_dir, ignore_errors=True)
-                continue
-            for part in day_dir.glob(f"*{PART_SUFFIX}"):
-                if now - part.stat().st_mtime > STALE_PART_AGE:
-                    part.unlink(missing_ok=True)
+            old_day = day_dir.name < oldest_kept
+            for path in list(day_dir.iterdir()):
+                kind = _own_file(path.name)
+                if kind is None or not path.is_file() or path.is_symlink():
+                    continue  # not ours: never deleted
+                if old_day:
+                    if kind == "clip" and path.suffix == ".mp4":
+                        deleted += 1
+                elif kind != "temporary" or (
+                    now - path.stat().st_mtime <= STALE_PART_AGE
+                ):
+                    continue
+                path.unlink(missing_ok=True)
             self._remove_if_empty(day_dir)
         if max_bytes > 0:
             clips = self.clips()
@@ -233,6 +252,17 @@ class ClipStore:
             pass
 
 
+def _own_file(name: str) -> str | None:
+    """ "clip" or "temporary" for a file the integration writes, else None."""
+    for suffix in (PART_SUFFIX, PARTIAL_SUFFIX):
+        if name.endswith(suffix) and STEM_RE.match(name[: -len(suffix)]):
+            return "temporary"
+    if name.endswith(TMP_SUFFIX):
+        return "temporary" if _own_file(name[: -len(TMP_SUFFIX)]) else None
+    stem, _, ext = name.partition(".")
+    return "clip" if STEM_RE.match(stem) and ext in EXTENSIONS else None
+
+
 def split_name(name: str) -> tuple[str, str] | None:
     """Stem and extension of a file name ("214229.after.jpg")."""
     for ext in sorted(MIME_TYPES, key=len, reverse=True):
@@ -242,5 +272,14 @@ def split_name(name: str) -> tuple[str, str] | None:
 
 
 def write_meta(path: Path, meta: dict[str, Any]) -> None:
-    """Write a clip's JSON file."""
-    path.write_text(json.dumps(meta, indent=1, ensure_ascii=False), encoding="utf-8")
+    """Write a clip's JSON file, atomically: a reader sees the old or the new
+    file, never half of one."""
+    temporary = path.with_name(f"{path.name}{TMP_SUFFIX}")
+    try:
+        temporary.write_text(
+            json.dumps(meta, indent=1, ensure_ascii=False), encoding="utf-8"
+        )
+        os.replace(temporary, path)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise

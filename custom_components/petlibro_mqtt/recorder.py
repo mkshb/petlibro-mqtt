@@ -38,11 +38,13 @@ from homeassistant.helpers.event import (
 from homeassistant.util import dt as dt_util, slugify
 
 from .const import (
+    CONF_MODEL,
     CONF_RECORD_VISITS,
     CONF_RECORDING,
     CONF_RECORDING_FOLDER,
     CONF_RECORDING_KEEP_DAYS,
     CONF_RECORDING_MAX_GB,
+    CONF_SERIAL,
     DEFAULT_KEEP_DAYS,
     DOMAIN,
 )
@@ -246,6 +248,7 @@ class Recorder:
         # One clip is finished at a time: a slow storage must not pile up
         # remux jobs.
         self._finish_lock = asyncio.Lock()
+        self._meta_lock = asyncio.Lock()
         self._gop_bytes = 0
         self._low_space = False
         self._space_checked: float | None = None
@@ -751,9 +754,12 @@ class Recorder:
 
     async def _async_patch(self, clip: Clip, changes: dict[str, Any]) -> None:
         try:
-            updated = await self.hass.async_add_executor_job(
-                _patch_meta, self.store, clip, changes
-            )
+            # One at a time: two patches (pet, then waste) read and write the
+            # same file; in parallel one change would be lost.
+            async with self._meta_lock:
+                updated = await self.hass.async_add_executor_job(
+                    _patch_meta, self.store, clip, changes
+                )
         except (OSError, ValueError) as err:
             _LOGGER.debug("Cannot update %s: %s", clip.key, err)
             return
@@ -911,9 +917,25 @@ def _grams(recording: _Recording) -> int | None:
 
 
 def device_folder(coordinator: PetlibroCoordinator) -> str:
-    """The device's folder: model name and the end of the serial number."""
+    """The device's folder: model name and the end of the serial number.
+
+    If another entry of the same model has the same end of the serial
+    number, both use the whole serial number, so their clips never mix. It
+    depends only on the configured entries, not on the order they load.
+    """
     name = slugify(coordinator.model.default_name)
-    return f"{name}-{coordinator.serial[-4:].lower()}"
+    short = coordinator.serial[-4:].lower()
+    for entry in coordinator.hass.config_entries.async_entries(DOMAIN):
+        serial = entry.data.get(CONF_SERIAL)
+        if (
+            entry.entry_id != coordinator.config_entry.entry_id
+            and entry.data.get(CONF_MODEL) == coordinator.model.model
+            and isinstance(serial, str)
+            and serial.lower() != coordinator.serial.lower()
+            and serial[-4:].lower() == short
+        ):
+            return f"{name}-{coordinator.serial.lower()}"
+    return f"{name}-{short}"
 
 
 def _recover_parts(store: ClipStore, device: str, tz: tzinfo) -> int:

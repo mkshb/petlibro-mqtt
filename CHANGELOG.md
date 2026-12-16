@@ -14,6 +14,13 @@
 
 ### Fixed
 
+- Recordings: an MP4 is written under a temporary name and renamed when
+  complete, and the JSON files are written atomically, so a crash or a full
+  disk leaves no broken clip; additions to a clip's JSON no longer get lost
+  when two come at once. Retention deletes only the integration's own files
+  (it removed whole day folders). Files are served only if they are regular
+  files inside the device's folder, not symlinks. Two devices of the same
+  model whose serial numbers end alike get separate folders.
 - Long-term statistics of the daily counts (visits, urinations,
   defecations, unassigned visits today): they can go down within a day
   (late findings correct them, a visit is taken back), which state class

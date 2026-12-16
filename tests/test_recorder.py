@@ -6,6 +6,7 @@ import asyncio
 from datetime import date
 from fractions import Fraction
 import json
+import os
 from pathlib import Path
 import shutil
 import threading
@@ -836,3 +837,87 @@ async def test_verdict_on_an_earlier_visit_is_not_the_running_clips(
     await _tick(hass, entry)
     clips = await hass.async_add_executor_job(recorder.store.clips)
     assert [p["id"] for p in clips[0].meta["pets"]] == [8]
+
+
+def test_retention_deletes_only_own_files(tmp_path: Path) -> None:
+    store = ClipStore(tmp_path, "luma-beef")
+    _make_clip(tmp_path, "2026-11-01", "080000", 10)
+    old = tmp_path / "luma-beef" / "2026-11-01"
+    (old / "notes.txt").write_text("mine")
+    (old / "080000.mp4.bak").write_bytes(b"mine too")
+    today = tmp_path / "luma-beef" / "2026-12-15"
+    today.mkdir(parents=True)
+    stale_partial = today / "070000.partial.mp4"
+    stale_meta = today / "070000.json.tmp"
+    for path in (stale_partial, stale_meta):
+        path.write_bytes(b"x")
+        os.utime(path, (0, 0))
+    assert store.cleanup(7, 0, date(2026, 12, 15)) == 1
+    # The clip is gone, files the integration did not write stay, and so
+    # does their folder.
+    assert sorted(p.name for p in old.iterdir()) == ["080000.mp4.bak", "notes.txt"]
+    assert not stale_partial.exists() and not stale_meta.exists()
+
+
+def test_failed_remux_leaves_no_clip(tmp_path: Path) -> None:
+    from custom_components.petlibro_mqtt.media import remux_to_mp4  # noqa: PLC0415
+
+    source = tmp_path / "080000.part.ts"
+    source.write_bytes(b"\x47" + b"\x00" * 1000)  # not a usable stream
+    target = tmp_path / "080000.mp4"
+    with pytest.raises(Exception):  # noqa: B017 - av raises its own errors
+        remux_to_mp4(source, target)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["080000.part.ts"]
+
+
+def test_metadata_written_atomically(tmp_path: Path) -> None:
+    from custom_components.petlibro_mqtt.recordings import write_meta  # noqa: PLC0415
+
+    path = tmp_path / "080000.json"
+    write_meta(path, {"a": 1})
+    write_meta(path, {"a": 2})
+    assert json.loads(path.read_text()) == {"a": 2}
+    assert [p.name for p in tmp_path.iterdir()] == ["080000.json"]
+
+
+def test_symlinks_are_not_served(tmp_path: Path) -> None:
+    store = ClipStore(tmp_path, "luma-beef")
+    _make_clip(tmp_path, "2026-12-15", "080000", 10)
+    outside = tmp_path / "secret.jpg"
+    outside.write_bytes(b"\xff\xd8secret")
+    link = tmp_path / "luma-beef" / "2026-12-15" / "090000.jpg"
+    link.symlink_to(outside)
+    assert store.readable("2026-12-15", "080000", "jpg") is not None
+    assert store.readable("2026-12-15", "090000", "jpg") is None
+    assert store.readable("2026-12-15", "100000", "jpg") is None
+
+
+async def test_devices_with_the_same_serial_end_get_own_folders(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, tmp_path: Path
+) -> None:
+    other = MockConfigEntry(
+        domain=DOMAIN,
+        title="Luma other",
+        unique_id="LB0102030000AAAABEEF",
+        data={CONF_MODEL: MODEL, CONF_SERIAL: "LB0102030000AAAABEEF"},
+    )
+    other.add_to_hass(hass)
+    entry = await _setup(hass, tmp_path, record=False)
+    folder = entry.runtime_data.recorder.store.directory.name
+    assert folder == f"luma-{SERIAL.lower()}"
+
+
+async def test_metadata_patches_do_not_lose_changes(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, tmp_path: Path
+) -> None:
+    entry = await _setup(hass, tmp_path, record=False)
+    recorder = entry.runtime_data.recorder
+    _make_clip(tmp_path, "2026-12-15", "080000", 10)
+    (clip,) = await hass.async_add_executor_job(recorder.store.clips)
+    await asyncio.gather(
+        recorder._async_patch(clip, {"pets": [{"id": 7, "name": "7"}]}),
+        recorder._async_patch(clip, {"waste": 12.0}),
+    )
+    (clip,) = await hass.async_add_executor_job(recorder.store.clips)
+    assert clip.meta["pets"] == [{"id": 7, "name": "7"}]
+    assert clip.meta["waste"] == 12.0

@@ -241,8 +241,10 @@ class RecordingFileView(HomeAssistantView):
         if coordinator is None or parts is None:
             return web.Response(status=HTTPStatus.NOT_FOUND)
         stem, ext = parts
-        path: Path | None = coordinator.recorder.store.path(day, stem, ext)
-        if path is None or not await hass.async_add_executor_job(path.is_file):
+        path: Path | None = await hass.async_add_executor_job(
+            coordinator.recorder.store.readable, day, stem, ext
+        )
+        if path is None:
             return web.Response(status=HTTPStatus.NOT_FOUND)
         return web.FileResponse(
             path,

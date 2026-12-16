@@ -141,6 +141,8 @@ records a video of every visit, straight from the camera on your network:
   `allowlist_external_dirs`.
 - **Keep for** (default 30 days) and **at most** (GB, 0 = no limit): older
   videos are deleted every night, the oldest first above the size limit.
+  Only files the integration wrote are deleted; anything else you put into
+  the folder stays.
 - **Full or slow storage**: with less than 512 MB free in the folder no new
   video starts, and a repair notice says so (it goes away by itself when
   there is room again). If the storage falls behind (a hanging NAS), a video
