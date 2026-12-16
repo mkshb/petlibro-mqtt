@@ -4,6 +4,16 @@
 
 ### Security
 
+- Diagnostics keep only numbers, true/false and text shaped like an enum,
+  a time, a version or a list of numbers from the device state; any other
+  text (a name, an address, a token, a field not known yet) is redacted.
+  The recording folder and the broker's host name are redacted too, and pet
+  IDs are replaced by numbers.
+- The login capture takes at most four connections at once.
+- `tools/sanitize_capture.py` finds secret keys in any case and spelling
+  (`httpToken`, `Password`, `macAddress`, ...), secret values under any key
+  (JWTs, AWS key IDs and signatures, e-mail addresses, MAC addresses) and
+  gives pet names stand-ins.
 - Network guide: broker access rights are now bound to the device's login
   instead of its client id. The former `pattern readwrite dl/+/%c/#` held for
   every broker user, and any user could pick a device's serial number as its

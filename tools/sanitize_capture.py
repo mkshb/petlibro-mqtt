@@ -34,33 +34,70 @@ SERIAL_RE = re.compile(r"LB[0-9A-F]{18}")
 PRIVATE_IP_RE = re.compile(
     r"\b(?:10|192\.168|172\.(?:1[6-9]|2\d|3[01]))(?:\.\d{1,3}){2,3}\b"
 )
-# Keys whose string values are secret or personal.
-REDACT_KEYS = {
+# Keys whose string values are secret or personal: exact names, and any key
+# containing one of the parts (case does not matter), e.g. httpToken,
+# Password, macAddress, wifi_ssid.
+REDACT_KEYS = {"key", "s3path", "uploadUrl"}
+REDACT_KEY_PARTS = (
     "token",
-    "s3token",
-    "accessKeyId",
-    "secretAccessKey",
-    "uploadUrl",
-    "key",
-    "s3path",
-    "wifiSsid",
+    "secret",
     "password",
+    "passwd",
+    "pwd",
     "username",
-}
+    "ssid",
+    "accesskey",
+    "signature",
+    "credential",
+    "cookie",
+    "session",
+    "email",
+    "phone",
+)
+# Values that are secret whatever their key.
+SECRET_VALUE_RES = (
+    re.compile(r"eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*"),  # JWT
+    re.compile(r"\b(?:ASIA|AKIA)[0-9A-Z]{12,}\b"),  # AWS key id
+    re.compile(r"X-Amz-(?:Signature|Credential|Security-Token)=[^&\s\"]+"),
+    re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+"),  # e-mail
+)
+MAC_RE = re.compile(r"\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b")
 
 
-def scrub(value, key=None):
+def _secret_key(key):
+    if not isinstance(key, str):
+        return False
+    lowered = key.lower()
+    return key in REDACT_KEYS or any(part in lowered for part in REDACT_KEY_PARTS)
+
+
+def scrub(value, key=None, pets=None):
+    """Scrub one value. `pets` maps real pet names to stand-ins."""
+    if pets is None:
+        pets = {}
     if isinstance(value, dict):
-        return {k: scrub(v, k) for k, v in value.items()}
+        out = {}
+        for k, v in value.items():
+            if k == "name" and isinstance(v, str) and (
+                "embeddings" in value or "petId" in value
+            ):
+                # A pet's name: a stand-in, the same for the same name.
+                out[k] = pets.setdefault(v, f"Pet {len(pets) + 1}")
+            else:
+                out[k] = scrub(v, k, pets)
+        return out
     if isinstance(value, list):
-        return [scrub(v) for v in value]
+        return [scrub(v, None, pets) for v in value]
     if isinstance(value, str):
-        if key in REDACT_KEYS:
+        if _secret_key(key):
             return "<redacted>"
         if key == "uuid":
             return FAKE_UID
-        if key == "mac":
+        if isinstance(key, str) and "mac" in key.lower():
             return FAKE_MAC
+        for pattern in SECRET_VALUE_RES:
+            value = pattern.sub("<redacted>", value)
+        value = MAC_RE.sub(FAKE_MAC, value)
         return PRIVATE_IP_RE.sub("192.0.2.1", SERIAL_RE.sub(FAKE_SERIAL, value))
     return value
 
@@ -72,7 +109,7 @@ def main() -> int:
     ap.add_argument("--examples")
     args = ap.parse_args()
 
-    seen, examples, kept = set(), {}, 0
+    seen, examples, kept, pets = set(), {}, 0, {}
     with open(args.raw) as src, open(args.out, "w") as dst:
         for line in src:
             try:
@@ -94,7 +131,7 @@ def main() -> int:
                 "hms": rec.get("hms"),
                 "dir": rec.get("dir"),
                 "topic": SERIAL_RE.sub(FAKE_SERIAL, rec.get("topic", "")),
-                "payload": scrub(payload),
+                "payload": scrub(payload, None, pets),
             }
             dst.write(json.dumps(clean, ensure_ascii=False) + "\n")
             kept += 1

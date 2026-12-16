@@ -36,6 +36,9 @@ CAPTURE_PORT = 18830
 CAPTURE_TIMEOUT = 600  # seconds
 # How long one connection may take to send its packets.
 _PACKET_TIMEOUT = 10
+# Connections handled at once; more are closed right away (the device needs
+# one, a scan or a flood must not tie up the listener).
+MAX_CONNECTIONS = 4
 # CONNACK return code for a refused login.
 _NOT_AUTHORIZED = 5
 
@@ -64,10 +67,16 @@ async def capture_login(
     """
     loop = asyncio.get_running_loop()
     result: asyncio.Future[CapturedLogin] = loop.create_future()
+    active = 0
 
     async def handle(
         reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
+        nonlocal active
+        if active >= MAX_CONNECTIONS:
+            writer.close()
+            return
+        active += 1
         try:
             async with asyncio.timeout(_PACKET_TIMEOUT):
                 login = await _read_login(reader, writer, accept)
@@ -75,6 +84,7 @@ async def capture_login(
             _LOGGER.debug("Login capture: connection without usable login: %s", err)
             login = None
         finally:
+            active -= 1
             writer.close()
             with contextlib.suppress(OSError):
                 await writer.wait_closed()

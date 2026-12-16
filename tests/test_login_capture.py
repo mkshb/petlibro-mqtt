@@ -1,6 +1,7 @@
 """Capture of a device's MQTT login: packets, listener and config flow."""
 
 import asyncio
+import contextlib
 import socket
 import struct
 from unittest.mock import patch
@@ -22,6 +23,7 @@ from custom_components.petlibro_mqtt.const import (
     DOMAIN,
 )
 from custom_components.petlibro_mqtt.login_capture import (
+    MAX_CONNECTIONS,
     CapturedLogin,
     capture_login,
 )
@@ -257,3 +259,30 @@ async def test_capture_fails(
     result = await _capture_flow(hass, error)
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == reason
+
+
+@pytest.mark.enable_socket
+@pytest.mark.allow_hosts(["127.0.0.1"])
+@pytest.mark.usefixtures("socket_enabled")
+async def test_capture_takes_few_connections_at_once() -> None:
+    """Idle connections (a scan) do not tie up the listener beyond a limit."""
+    port = _free_port()
+    capture = asyncio.create_task(capture_login(port, timeout=5, host="127.0.0.1"))
+    idle = []
+    for _ in range(50):
+        try:
+            idle.append(await asyncio.open_connection("127.0.0.1", port))
+            break
+        except OSError:
+            await asyncio.sleep(0.02)
+    for _ in range(MAX_CONNECTIONS - 1):
+        idle.append(await asyncio.open_connection("127.0.0.1", port))
+    reader, writer = await asyncio.open_connection("127.0.0.1", port)
+    # One too many: closed at once, nothing read.
+    assert await asyncio.wait_for(reader.read(1), 1) == b""
+    writer.close()
+    for _, idle_writer in idle:
+        idle_writer.close()
+    capture.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await capture

@@ -22,6 +22,7 @@ from custom_components.petlibro_mqtt.const import DOMAIN
 from custom_components.petlibro_mqtt.diagnostics import (
     async_get_config_entry_diagnostics,
 )
+from custom_components.petlibro_mqtt.protocol.visits import PetVisits
 from tests.replay import MODEL, SERIAL, device_messages
 
 
@@ -280,6 +281,45 @@ async def test_diagnostics_redacted(
     assert diagnostics["online"] is True
     assert diagnostics["activity"] == "idle"
     assert diagnostics["state"]["attributes"]["wifiSsid"] == "**REDACTED**"
+
+
+async def test_diagnostics_keep_only_harmless_text(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, config_entry: MockConfigEntry
+) -> None:
+    """Free text in fields not known yet is redacted; enums and numbers stay."""
+    await _setup(hass, config_entry)
+    await _replay(hass)
+    coordinator = config_entry.runtime_data
+    secrets = [
+        "Familie Muster WLAN",
+        "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl",
+        "https://bucket.example/upload?X-Amz-Signature=abc",
+        "/media/nas/private/petlibro",
+        "mqtt.home.lan",
+    ]
+    coordinator.data.attributes.update(
+        newNameField=secrets[0],
+        somethingLikeAToken=secrets[1],
+        nested={"url": secrets[2], "level": 3, "mode": "AUTO"},
+    )
+    hass.config_entries.async_update_entry(
+        config_entry,
+        options={**config_entry.options, "recording": {"folder": secrets[3]}},
+    )
+    mqtt_entry = MockConfigEntry(
+        domain="mqtt", data={"broker": secrets[4], "port": 1883}
+    )
+    mqtt_entry.add_to_hass(hass)
+    coordinator.data.visits[1000003] = PetVisits(count=1, day="2026-12-16")
+    diagnostics = await async_get_config_entry_diagnostics(hass, config_entry)
+    text = repr(diagnostics)
+    for secret in secrets:
+        assert secret not in text
+    assert "1000003" not in text
+    attributes = diagnostics["state"]["attributes"]
+    assert attributes["deviceExecState"] == "NORMAL"
+    assert attributes["nested"] == {"url": "**REDACTED**", "level": 3, "mode": "AUTO"}
+    assert diagnostics["broker"]["host"] == "**REDACTED**"
 
 
 async def test_time_request_answered_without_relay(

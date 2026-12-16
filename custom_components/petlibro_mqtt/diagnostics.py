@@ -1,7 +1,15 @@
-"""Diagnostics, with serial number and network name removed."""
+"""Diagnostics without private data.
+
+Two layers: known private keys are redacted (login, serial number, camera
+UID and address, Wi-Fi name, recording folder, pets), and of the device's
+own state only numbers, true/false and texts shaped like an enum, a time,
+a version or a list of numbers are kept: any other text (a name, an
+address, a token, a field not known yet) is redacted.
+"""
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from homeassistant.components.diagnostics import async_redact_data
@@ -11,6 +19,7 @@ from .const import (
     CONF_CAMERA_HOST,
     CONF_DEVICE_PASSWORD,
     CONF_DEVICE_USERNAME,
+    CONF_RECORDING_FOLDER,
     CONF_SERIAL,
 )
 from .coordinator import PetlibroConfigEntry
@@ -29,8 +38,39 @@ TO_REDACT = {
     "uuid",
     "camera_uid",
     CONF_CAMERA_HOST,
+    CONF_RECORDING_FOLDER,
     "wifiSsid",
 }
+
+REDACTED = "**REDACTED**"
+# Texts kept in the device state: ENUM_VALUES, 12:34, v5.4.1, 1,2,(3,4).
+_SAFE_TEXT = re.compile(
+    r"[A-Z0-9_]{1,40}|\d{1,2}:\d{2}(:\d{2})?|v?\d+(\.\d+)+|[0-9.,:()\- ]{1,200}"
+)
+
+
+def _safe(value: Any) -> Any:
+    """The device state with free text redacted (see the module docstring)."""
+    if isinstance(value, dict):
+        return {
+            key: REDACTED if key in TO_REDACT else _safe(item)
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [_safe(item) for item in value]
+    if isinstance(value, str):
+        return value if _SAFE_TEXT.fullmatch(value) else REDACTED
+    return value
+
+
+def _state(coordinator: Any) -> dict[str, Any]:
+    """Saved state: free text redacted, pet IDs replaced by numbers."""
+    state = coordinator.data.as_dict()
+    visits = state.pop("visits", {}) or {}
+    state["visits"] = {
+        f"pet {index}": data for index, data in enumerate(visits.values(), start=1)
+    }
+    return _safe(state)
 
 
 async def async_get_config_entry_diagnostics(
@@ -70,7 +110,7 @@ async def async_get_config_entry_diagnostics(
         if coordinator.relay
         else None,
         "recording": _recording(coordinator),
-        "state": async_redact_data(coordinator.data.as_dict(), TO_REDACT),
+        "state": _state(coordinator),
     }
 
 
@@ -90,9 +130,9 @@ def _recording(coordinator: Any) -> dict[str, Any] | None:
 
 
 def _broker(hass: HomeAssistant) -> dict[str, Any] | None:
-    """Host and port of the MQTT broker Home Assistant uses (no login)."""
+    """Port of the MQTT broker Home Assistant uses (no host, no login)."""
     entries = hass.config_entries.async_entries("mqtt")
     if not entries:
         return None
     data = entries[0].data
-    return {"host": data.get("broker"), "port": data.get("port")}
+    return {"host": REDACTED if data.get("broker") else None, "port": data.get("port")}
