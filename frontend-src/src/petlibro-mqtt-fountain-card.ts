@@ -288,10 +288,12 @@ class PetlibroMqttFountainCard extends HTMLElement implements States {
     const stateText = !this._online ? t.offline : removed ? t.containerOff : pumpOn ? t.flowing : t.stopped;
     const unplugged = this._flag("plugged") === false;
     const hero = `
-      <div class="pic">
+      <div class="pic ${this._config.image ? "photo" : ""}">
         ${picture}
-        <button class="chip state" data-info="${removed ? "removed" : "pump"}"><span class="dot ${dot}"></span>${esc(stateText)}</button>
-        ${this._online && unplugged ? `<button class="chip power" data-info="plugged"><ha-icon icon="mdi:battery-outline"></ha-icon>${esc(t.onBattery)}</button>` : ""}
+        <div class="chips">
+          <button class="chip state" data-info="${removed ? "removed" : "pump"}"><span class="dot ${dot}"></span>${esc(stateText)}</button>
+          ${this._online && unplugged ? `<button class="chip power" data-info="plugged"><ha-icon icon="mdi:battery-outline"></ha-icon>${esc(t.onBattery)}</button>` : ""}
+        </div>
       </div>`;
 
     // Title and last visit.
@@ -385,15 +387,17 @@ const STYLE = `
   .empty { padding: 16px; color: var(--secondary-text-color); }
   button { font: inherit; color: inherit; cursor: pointer; border: none; background: none; padding: 0; }
   button:disabled, select:disabled, input:disabled { opacity: 0.45; cursor: default; }
-  .pic { position: relative; aspect-ratio: 16 / 7; overflow: hidden;
+  .pic { position: relative; height: 72px; overflow: hidden;
     background: linear-gradient(160deg, #4fc3f7 0%, #0288d1 55%, #01579b 100%); }
+  .pic.photo { height: auto; aspect-ratio: 16 / 9; }
   .pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
-  .drop { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-    color: rgba(255, 255, 255, 0.9); --mdc-icon-size: 64px; }
-  .chip { position: absolute; display: flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 14px;
+  .drop { position: absolute; right: 16px; top: 0; bottom: 0; display: flex; align-items: center;
+    color: rgba(255, 255, 255, 0.85); --mdc-icon-size: 40px; }
+  .chips { position: absolute; left: 12px; right: 68px; top: 0; bottom: 0; display: flex; flex-wrap: wrap; align-items: center;
+    align-content: center; gap: 6px; }
+  .pic.photo .chips { right: 12px; bottom: auto; top: 12px; }
+  .chip { display: flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 14px;
     background: rgba(0, 0, 0, 0.45); color: #fff; font-size: 0.8em; --mdc-icon-size: 16px; }
-  .chip.state { left: 12px; top: 12px; }
-  .chip.power { right: 12px; top: 12px; }
   .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
   .dot.ok { background: var(--success-color, #43a047); }
   .dot.busy { background: #b3e5fc; }
