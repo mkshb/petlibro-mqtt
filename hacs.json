@@ -1,5 +1,7 @@
 {
   "name": "PETLIBRO MQTT (local)",
   "homeassistant": "2026.10.0",
-  "render_readme": true
+  "render_readme": true,
+  "zip_release": true,
+  "filename": "petlibro_mqtt.zip"
 }

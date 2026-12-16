@@ -1,0 +1,42 @@
+name: Release
+
+# Attaches petlibro_mqtt.zip to every published release. HACS installs from
+# that file (hacs.json: zip_release), so GitHub counts the downloads.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to attach the zip to, e.g. v0.1.0b3"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  zip:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+      - name: Manifest version matches the tag
+        run: |
+          version=$(jq -r .version custom_components/petlibro_mqtt/manifest.json)
+          if [ "v${version}" != "${TAG}" ] && [ "${version}" != "${TAG}" ]; then
+            echo "::error::manifest.json has version ${version}, the release tag is ${TAG}"
+            exit 1
+          fi
+      - name: Build the zip
+        # The integration's files at the top of the zip: HACS extracts it
+        # into custom_components/petlibro_mqtt/.
+        run: |
+          cd custom_components/petlibro_mqtt
+          zip -r -X "${GITHUB_WORKSPACE}/petlibro_mqtt.zip" . -x '*__pycache__*' '*.pyc'
+          unzip -l "${GITHUB_WORKSPACE}/petlibro_mqtt.zip" | tail -1
+      - name: Attach it to the release
+        run: gh release upload "${TAG}" petlibro_mqtt.zip --clobber

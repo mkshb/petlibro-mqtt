@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Every release has the integration as `petlibro_mqtt.zip` attached, and
+  HACS installs from it (`zip_release`). That way GitHub counts the
+  downloads.
+
 ## 0.1.0b2 (beta)
 
 - Dashboard card for the Luma, shipped with the integration (no extra

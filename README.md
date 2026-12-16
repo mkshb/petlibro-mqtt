@@ -58,8 +58,11 @@ use the same protocol and can be added (see [Contributing](#contributing)).
 `https://github.com/mkshb/petlibro-mqtt` as type *Integration*, then install
 *PETLIBRO MQTT (local)* and restart Home Assistant.
 
-**Manually**: copy `custom_components/petlibro_mqtt` into the
-`custom_components` folder of your configuration and restart.
+**Manually**: download `petlibro_mqtt.zip` from the
+[latest release](https://github.com/mkshb/petlibro-mqtt/releases/latest),
+unpack it into `custom_components/petlibro_mqtt` in your configuration
+folder and restart. Or copy `custom_components/petlibro_mqtt` from the
+repository.
 
 ## Setup
 
