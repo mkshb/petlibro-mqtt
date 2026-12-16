@@ -187,8 +187,9 @@ still to be seen.
 
 ## Dashboard card
 
-The integration brings its own card for the Luma: no extra download and no
-dashboard resource needed.
+The integration brings its own cards for the Luma, its pets and visits, and
+the Dockstream 2 Cordless fountain: no extra download and no dashboard
+resource needed.
 
 <p>
   <img src="docs/images/card.png" alt="The Luma card in the light theme: camera picture, state, tiles, actions and settings" width="340">
@@ -281,6 +282,38 @@ camera matched as a guess, e.g. *Mia?* (in italics, not in the cat filter).
 type: custom:petlibro-mqtt-visits-card
 device_id: <device ID>   # optional: only this device
 title: Litter box         # optional
+```
+
+### Fountain card
+
+<p>
+  <img src="docs/images/fountain-card.png" alt="The fountain card in the light theme: pump state, scale, battery and filter, pump and light switches, pump mode and light hours" width="340">
+  <img src="docs/images/fountain-card-dark.png" alt="The fountain card in the dark theme, on battery" width="340">
+</p>
+
+<sub>Screenshots with sample values.</sub>
+
+*Add card* → *PETLIBRO fountain (MQTT)* → choose the fountain (with only
+one it is already selected). On top the state (water flowing, pump off,
+water container removed, offline) and *On battery* while the fountain is off
+its dock; then when the radar last saw a pet, the scale, battery and filter;
+pump and light as switches (filled while on); below the pump mode, the
+light hours with start and end, and the filter reminder light.
+
+The scale shows grams with the container, as the fountain reports them. Tap
+a tile or the state for the entity's details and history.
+
+| Option | Meaning |
+|---|---|
+| Device | Which fountain. Optional with only one. |
+| Name | Shown instead of the device name. |
+| Picture URL | A picture of your choice on top (16:9) instead of the blue band. |
+
+```yaml
+type: custom:petlibro-mqtt-fountain-card
+device_id: <the fountain's device ID>   # optional with only one fountain
+name: Fountain                          # optional
+image: /local/fountain.jpg              # optional
 ```
 
 ## Pets
