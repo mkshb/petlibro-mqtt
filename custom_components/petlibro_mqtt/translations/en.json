@@ -386,6 +386,21 @@
     },
     "camera_unknown": {
       "message": "The camera is not reachable yet: set the device address in the options; the device reports its camera when it starts."
+    },
+    "state_unknown": {
+      "message": "Not started: the current state of the device is not known yet (offline, or not heard from since Home Assistant started)."
+    },
+    "operation_running": {
+      "message": "Not started: the device is busy with another operation. Cancel it first."
+    },
+    "cat_inside": {
+      "message": "Not started: a cat is inside."
+    },
+    "waste_bin_missing": {
+      "message": "Not started: the waste bin is not in place."
+    },
+    "command_pending": {
+      "message": "Not started: another action is still waiting for the device's answer."
     }
   },
   "options": {

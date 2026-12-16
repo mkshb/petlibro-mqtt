@@ -83,7 +83,8 @@ const EN = {
   clean: "Cleaning", odor: "Odor", camera: "Camera", device: "Device",
   doClean: "Clean", doLevel: "Level", doEmpty: "Empty all", doCancel: "Cancel",
   litter: "Litter", wasteBin: "Waste bin", filter: "Filter",
-  ok: "OK", low: "Low", full: "Full", missing: "Missing", due: "Due", inDays: "in {n} d", today: "today",
+  ok: "OK", low: "Low", full: "Full", missing: "Missing", unknown: "Unknown", due: "Due", inDays: "in {n} d", today: "today",
+  notWhileCat: "Not while a cat is inside.", notWithoutBin: "Cleaning and emptying need the waste bin in place.",
   lastClean: "Last cleaned {t}", never: "Not cleaned yet", offline: "Offline", catInside: "Cat inside",
   live: "Live", stop: "Stop", sleepSettings: "Sleep mode settings", sleepOn: "Sleep mode is on", noPicture: "No camera picture", cameraOff: "Camera off",
   confirmEmpty: "Empty all litter from the drum into the waste bin?",
@@ -102,7 +103,8 @@ const DE: Text = {
   clean: "Reinigung", odor: "Geruch", camera: "Kamera", device: "Gerät",
   doClean: "Reinigen", doLevel: "Nivellieren", doEmpty: "Alles leeren", doCancel: "Abbrechen",
   litter: "Streu", wasteBin: "Abfallbehälter", filter: "Filter",
-  ok: "OK", low: "Niedrig", full: "Voll", missing: "Fehlt", due: "Fällig", inDays: "in {n} T.", today: "heute",
+  ok: "OK", low: "Niedrig", full: "Voll", missing: "Fehlt", unknown: "Unbekannt", due: "Fällig", inDays: "in {n} T.", today: "heute",
+  notWhileCat: "Nicht, solange eine Katze drin ist.", notWithoutBin: "Reinigen und Leeren brauchen den eingesetzten Abfallbehälter.",
   lastClean: "Zuletzt gereinigt {t}", never: "Noch nicht gereinigt", offline: "Offline", catInside: "Katze drin",
   live: "Live", stop: "Stopp", sleepSettings: "Schlafmodus-Einstellungen", sleepOn: "Schlafmodus ist an", noPicture: "Kein Kamerabild", cameraOff: "Kamera aus",
   confirmEmpty: "Die gesamte Streu aus der Trommel in den Abfallbehälter entleeren?",
@@ -233,6 +235,8 @@ class PetlibroMqttLumaCard extends HTMLElement implements States {
   private _last: unknown[] | null = null;
   private _tab: TabId = "clean";
   private _online = false;
+  /** A start or stop press is waiting for the device's answer. */
+  private _pressing = false;
   private _skeleton = false;
   private _picAt?: number;
   private _picMode: string | null = null;
@@ -425,17 +429,24 @@ class PetlibroMqttLumaCard extends HTMLElement implements States {
   }
 
   // ── building blocks ────────────────────────────────────────
-  private _tile(role: Role, label: string, value: string, warn: boolean): string {
+  private _tile(role: Role, label: string, value: string, warn: boolean, unknown = false): string {
     if (!this._map?.[role]) return "";
-    return `<button class="tile ${warn ? "warn" : ""}" data-info="${role}">
+    return `<button class="tile ${warn ? "warn" : ""} ${unknown ? "unknown" : ""}" data-info="${role}">
       <span class="tlabel">${esc(label)}</span><span class="tvalue">${esc(value)}</span></button>`;
   }
 
-  private _action(role: Role, label: string, primary = false): string {
+  private _action(role: Role, label: string, primary = false, blocked = ""): string {
     if (!this._map?.[role]) return "";
     // A button's state is the time it was last pressed ("unknown" if never): only "unavailable" disables it.
-    const usable = this._online && this._st(role)?.state !== "unavailable";
-    return `<button class="action ${primary ? "primary" : ""}" data-press="${role}" ${usable ? "" : "disabled"}>${esc(label)}</button>`;
+    const usable = this._online && this._st(role)?.state !== "unavailable" && !blocked && !this._pressing;
+    const title = blocked ? ` title="${esc(blocked)}"` : "";
+    return `<button class="action ${primary ? "primary" : ""}" data-press="${role}"${title} ${usable ? "" : "disabled"}>${esc(label)}</button>`;
+  }
+
+  // Known on/off of a binary sensor, null while unknown or unavailable.
+  private _flag(role: Role): boolean | null {
+    const state = this._st(role)?.state;
+    return state === "on" ? true : state === "off" ? false : null;
   }
 
   private _row(role: Role, kind: Kind, short?: TextKey): string {
@@ -505,8 +516,12 @@ class PetlibroMqttLumaCard extends HTMLElement implements States {
         ${map.sleep ? `<button class="iconbtn ${sleepOn ? "on" : ""}" data-goto="gSleep" aria-label="${esc(t.sleepSettings)}" title="${esc(sleepOn ? t.sleepOn : t.sleepSettings)}"><ha-icon icon="mdi:weather-night"></ha-icon></button>` : ""}
       </div>`;
 
-    // Tiles.
-    const binValue = this.on("binMissing") ? t.missing : this.on("binFull") ? t.full : t.ok;
+    // Tiles. Unknown is shown as unknown, never as OK.
+    const litter = this._flag("lowLitter");
+    const missing = this._flag("binMissing");
+    const full = this._flag("binFull");
+    const binKnown = (!map.binMissing || missing !== null) && (!map.binFull || full !== null);
+    const binValue = missing ? t.missing : full ? t.full : binKnown ? t.ok : t.unknown;
     let filterValue = "–";
     let filterWarn = false;
     const f = this._st("filter");
@@ -517,14 +532,19 @@ class PetlibroMqttLumaCard extends HTMLElement implements States {
     }
     const tiles = `
       <div class="tiles">
-        ${this._tile("lowLitter", t.litter, this.on("lowLitter") ? t.low : t.ok, this.on("lowLitter"))}
-        ${this._tile(map.binMissing ? "binMissing" : "binFull", t.wasteBin, binValue, binValue !== t.ok)}
+        ${this._tile("lowLitter", t.litter, litter === null ? t.unknown : litter ? t.low : t.ok, litter === true, litter === null)}
+        ${this._tile(map.binMissing ? "binMissing" : "binFull", t.wasteBin, binValue, missing === true || full === true, binValue === t.unknown)}
         ${this._tile("filter", t.filter, filterValue, filterWarn)}
       </div>`;
 
+    // The integration refuses these starts too; the card says why up front.
+    const cat = this.on("catInside") ? t.notWhileCat : "";
+    const bin = cat || (missing ? t.notWithoutBin : "");
+    const blocked = busy ? "" : cat || bin;
     const actions = busy
       ? `<div class="actions">${this._action("cancel", t.doCancel, true)}</div>`
-      : `<div class="actions">${this._action("clean", t.doClean, true)}${this._action("level", t.doLevel)}${this._action("empty", t.doEmpty)}</div>`;
+      : `<div class="actions">${this._action("clean", t.doClean, true, bin)}${this._action("level", t.doLevel, false, cat)}${this._action("empty", t.doEmpty, false, bin)}</div>
+        ${blocked ? `<div class="blocked">${esc(blocked)}</div>` : ""}`;
 
     const tabs = TAB_IDS.filter((id) => TABS[id].some(([, rows]) => rows.some(([role]) => map[role])));
     if (!tabs.includes(this._tab) && tabs[0]) this._tab = tabs[0];
@@ -648,8 +668,15 @@ class PetlibroMqttLumaCard extends HTMLElement implements States {
       return;
     }
     if (d.press) {
+      if (this._pressing) return;
       if (d.press === "empty" && !window.confirm(this._t.confirmEmpty)) return;
-      void this._call("button", "press", { entity_id: map[d.press as Role] });
+      // One press at a time: the buttons stay disabled until the device answered.
+      this._pressing = true;
+      this._render();
+      void this._call("button", "press", { entity_id: map[d.press as Role] }).finally(() => {
+        this._pressing = false;
+        this._render();
+      });
     } else if (d.toggle) {
       void this._call("switch", this.on(d.toggle as Role) ? "turn_off" : "turn_on", { entity_id: map[d.toggle as Role] });
     } else if (d.info && map[d.info as Role]) {
@@ -718,6 +745,8 @@ const STYLE = `
   .tlabel { font-size: 0.75em; color: var(--secondary-text-color); }
   .tvalue { font-weight: 500; color: var(--success-color, #2e7d32); }
   .tile.warn .tvalue { color: var(--warning-color, #e65100); }
+  .tile.unknown .tvalue { color: var(--secondary-text-color); }
+  .blocked { margin-top: -4px; font-size: 0.85em; color: var(--secondary-text-color); }
   .actions { display: flex; gap: 8px; }
   .action { flex: 1; min-height: 44px; border-radius: 22px; border: 1px solid var(--primary-color); color: var(--primary-color); font-weight: 500; }
   .action.primary { background: var(--primary-color); color: var(--text-primary-color, #fff); }

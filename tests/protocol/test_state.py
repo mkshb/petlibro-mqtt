@@ -391,3 +391,20 @@ def test_camera_uid_from_start_event() -> None:
     for bad in ("short", "ABCDEFGHJKLMNPRSTUV!", 12345):
         state.apply(_msg("event", {"cmd": "DEVICE_START_EVENT", "uuid": bad}))
     assert state.camera_uid == "ABCDEFGHJKLMNPRSTUVW"
+
+
+def test_start_blocker() -> None:
+    state = DeviceState(attributes={"deviceExecState": "NORMAL"})
+    assert state.start_blocker("CLEAN") is None
+    # Unknown presence does not block (it comes only as a change).
+    state.attributes["weightPottyPetState"] = True
+    assert state.start_blocker("LEVELING") == "cat_inside"
+    state.attributes["weightPottyPetState"] = False
+    state.attributes["rubbishInplaceState"] = False
+    assert state.start_blocker("CLEAN") == "waste_bin_missing"
+    assert state.start_blocker("EMPTY") == "waste_bin_missing"
+    assert state.start_blocker("LEVELING") is None
+    state.attributes["rubbishInplaceState"] = True
+    state.attributes.update(deviceExecState="EXEC", deviceAction="CLEAN")
+    assert state.start_blocker("EMPTY") == "operation_running"
+    assert DeviceState().start_blocker("CLEAN") == "state_unknown"

@@ -11,8 +11,9 @@ from .descriptions import PetlibroButtonDescription
 from .entity import PetlibroEntity
 from .recording_entities import recording_buttons
 
-# Commands to one device are answered one at a time.
-PARALLEL_UPDATES = 1
+# No platform-wide queue: a cancel must not wait behind a running press.
+# The coordinator runs start actions one at a time itself.
+PARALLEL_UPDATES = 0
 
 
 async def async_setup_entry(

@@ -12,7 +12,7 @@ from enum import StrEnum
 import time
 from typing import Any
 
-from .commands import STOP_PREFIX
+from .commands import STOP_PREFIX, WASTE_ACTIONS
 from .messages import Direction, Message
 from .pets import Pet
 from .visits import (
@@ -190,6 +190,30 @@ class DeviceState:
             return None
         remaining = GRACE_SECONDS - (self.clock() - since)
         return remaining if remaining > 0 else None
+
+    def start_blocker(self, action: str) -> str | None:
+        """Why `action` should not start now, None if nothing speaks against it.
+
+        Only what the device reports itself: an operation that runs (or is
+        paused or returning), the cat on the scale (`weightPottyPetState`,
+        "Cat inside"), the waste bin out (`rubbishInplaceState`) for actions
+        that turn waste into it. The device keeps its own safety checks; this
+        does not replace them. "Cat inside" comes only as a change, not in
+        the full state: unknown does not block.
+        """
+        activity = self.stable_activity()
+        if activity is None:
+            return "state_unknown"
+        if activity is not Activity.IDLE:
+            return "operation_running"
+        if self.attributes.get("weightPottyPetState") is True:
+            return "cat_inside"
+        if (
+            action in WASTE_ACTIONS
+            and self.attributes.get("rubbishInplaceState") is False
+        ):
+            return "waste_bin_missing"
+        return None
 
     def get_field(self, path: str) -> Any:
         """Value of a field; a dotted path reads nested objects (petAlgo.x)."""

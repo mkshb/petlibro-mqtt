@@ -1,5 +1,7 @@
 """Buttons: commands, replies, errors."""
 
+import asyncio
+import contextlib
 from datetime import timedelta
 import json
 from typing import Any
@@ -165,3 +167,110 @@ async def test_state_requested_when_device_returns(
     )
     await hass.async_block_till_done()
     assert [m["cmd"] for m in sent] == ["ATTR_GET_SERVICE"]
+
+
+def _push(hass: HomeAssistant, **fields: Any) -> None:
+    async_fire_mqtt_message(
+        hass,
+        EVENT_POST,
+        json.dumps({"cmd": "ATTR_PUSH_EVENT", "msgId": f"push-{fields}", **fields}),
+    )
+
+
+async def test_start_refused_without_current_state(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, config_entry: MockConfigEntry
+) -> None:
+    """After a restart the saved state is not enough to start the drum."""
+    await _setup(hass, config_entry)
+    assert await hass.config_entries.async_reload(config_entry.entry_id)
+    await hass.async_block_till_done()
+    sent = _device(hass, mqtt_mock, iter([0, 0, 0]))
+    with pytest.raises(HomeAssistantError) as err:
+        await _press(hass, "button.luma_clean")
+    assert err.value.translation_key == "state_unknown"
+    assert _actions(sent) == []
+    # A stop is still tried, with every STOP_* (the saved action may be old).
+    await _press(hass, "button.luma_cancel_current_operation")
+    assert _actions(sent) == ["STOP_CLEAN"]
+    # Once the device is heard from, the start works.
+    _push(hass, rssi=-50)
+    await hass.async_block_till_done()
+    await _press(hass, "button.luma_clean")
+    assert _actions(sent) == ["STOP_CLEAN", "CLEAN"]
+
+
+async def test_start_refused_with_cat_inside(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, config_entry: MockConfigEntry
+) -> None:
+    await _setup(hass, config_entry)
+    _push(hass, weightPottyPetState=True)
+    await hass.async_block_till_done()
+    sent = _device(hass, mqtt_mock, iter([0]))
+    for entity_id in (
+        "button.luma_clean",
+        "button.luma_level_litter",
+        "button.luma_empty_all_litter",
+    ):
+        with pytest.raises(HomeAssistantError) as err:
+            await _press(hass, entity_id)
+        assert err.value.translation_key == "cat_inside"
+    assert _actions(sent) == []
+    _push(hass, weightPottyPetState=False)
+    await hass.async_block_till_done()
+    await _press(hass, "button.luma_clean")
+    assert _actions(sent) == ["CLEAN"]
+
+
+async def test_start_refused_while_running(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, config_entry: MockConfigEntry
+) -> None:
+    await _setup(hass, config_entry)
+    _fire_running(hass, "LEVELING")
+    await hass.async_block_till_done()
+    sent = _device(hass, mqtt_mock, iter([0]))
+    with pytest.raises(HomeAssistantError) as err:
+        await _press(hass, "button.luma_clean")
+    assert err.value.translation_key == "operation_running"
+    # The stop is not held back by the start checks.
+    await _press(hass, "button.luma_cancel_current_operation")
+    assert _actions(sent) == ["STOP_LEVELING"]
+
+
+async def test_waste_actions_need_the_bin(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, config_entry: MockConfigEntry
+) -> None:
+    await _setup(hass, config_entry)
+    _push(hass, rubbishInplaceState=False)
+    await hass.async_block_till_done()
+    sent = _device(hass, mqtt_mock, iter([0]))
+    for entity_id in ("button.luma_clean", "button.luma_empty_all_litter"):
+        with pytest.raises(HomeAssistantError) as err:
+            await _press(hass, entity_id)
+        assert err.value.translation_key == "waste_bin_missing"
+    # Leveling turns nothing into the bin.
+    await _press(hass, "button.luma_level_litter")
+    assert _actions(sent) == ["LEVELING"]
+
+
+async def test_one_start_at_a_time_and_cancel_does_not_wait(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, config_entry: MockConfigEntry
+) -> None:
+    await _setup(hass, config_entry)
+    with patch("custom_components.petlibro_mqtt.coordinator.COMMAND_TIMEOUT", 5):
+        # The device does not answer the first press.
+        first = asyncio.ensure_future(_press(hass, "button.luma_clean"))
+        for _ in range(20):
+            await asyncio.sleep(0)
+        assert not first.done()
+        with pytest.raises(HomeAssistantError) as err:
+            await _press(hass, "button.luma_empty_all_litter")
+        assert err.value.translation_key == "command_pending"
+        # Cancel answers at once instead of queueing behind the press.
+        async with asyncio.timeout(1):
+            with pytest.raises(HomeAssistantError) as err:
+                await _press(hass, "button.luma_cancel_current_operation")
+        assert err.value.translation_key == "nothing_to_cancel"
+        assert not first.done()
+        first.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await first

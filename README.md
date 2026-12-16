@@ -28,7 +28,11 @@ use the same protocol and can be added (see [Contributing](#contributing)).
   door, waste bin full or missing, low litter, faults, last cleaning, filter
   replacement, Wi-Fi signal.
 - **Commands**: clean, level litter, empty all litter, cancel the current
-  operation.
+  operation. A start is refused while the device's current state is not
+  known (offline, or not heard from since Home Assistant started), while an
+  operation runs, while a cat is inside, and for cleaning and emptying while
+  the waste bin is out. The device's own safety checks stay as they are.
+  Cancel is always tried.
 - **Settings**: automatic cleaning and its delay, cleaning mode, sleep mode
   and its hours, odor control (mode, fan speed, schedule, timed shut-off),
   indicator lights, sound and volume, child lock, camera settings, pet

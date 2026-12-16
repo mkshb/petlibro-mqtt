@@ -154,9 +154,12 @@ var EN = {
   low: "Low",
   full: "Full",
   missing: "Missing",
+  unknown: "Unknown",
   due: "Due",
   inDays: "in {n} d",
   today: "today",
+  notWhileCat: "Not while a cat is inside.",
+  notWithoutBin: "Cleaning and emptying need the waste bin in place.",
   lastClean: "Last cleaned {t}",
   never: "Not cleaned yet",
   offline: "Offline",
@@ -214,9 +217,12 @@ var DE = {
   low: "Niedrig",
   full: "Voll",
   missing: "Fehlt",
+  unknown: "Unbekannt",
   due: "Fällig",
   inDays: "in {n} T.",
   today: "heute",
+  notWhileCat: "Nicht, solange eine Katze drin ist.",
+  notWithoutBin: "Reinigen und Leeren brauchen den eingesetzten Abfallbehälter.",
   lastClean: "Zuletzt gereinigt {t}",
   never: "Noch nicht gereinigt",
   offline: "Offline",
@@ -354,6 +360,8 @@ var PetlibroMqttLumaCard = class extends HTMLElement {
   _last = null;
   _tab = "clean";
   _online = false;
+  /** A start or stop press is waiting for the device's answer. */
+  _pressing = false;
   _skeleton = false;
   _picAt;
   _picMode = null;
@@ -522,15 +530,21 @@ var PetlibroMqttLumaCard = class extends HTMLElement {
     if (this.shadowRoot && this._hass) this._renderPicture();
   }
   // ── building blocks ────────────────────────────────────────
-  _tile(role, label, value, warn) {
+  _tile(role, label, value, warn, unknown = false) {
     if (!this._map?.[role]) return "";
-    return `<button class="tile ${warn ? "warn" : ""}" data-info="${role}">
+    return `<button class="tile ${warn ? "warn" : ""} ${unknown ? "unknown" : ""}" data-info="${role}">
       <span class="tlabel">${esc(label)}</span><span class="tvalue">${esc(value)}</span></button>`;
   }
-  _action(role, label, primary = false) {
+  _action(role, label, primary = false, blocked = "") {
     if (!this._map?.[role]) return "";
-    const usable = this._online && this._st(role)?.state !== "unavailable";
-    return `<button class="action ${primary ? "primary" : ""}" data-press="${role}" ${usable ? "" : "disabled"}>${esc(label)}</button>`;
+    const usable = this._online && this._st(role)?.state !== "unavailable" && !blocked && !this._pressing;
+    const title = blocked ? ` title="${esc(blocked)}"` : "";
+    return `<button class="action ${primary ? "primary" : ""}" data-press="${role}"${title} ${usable ? "" : "disabled"}>${esc(label)}</button>`;
+  }
+  // Known on/off of a binary sensor, null while unknown or unavailable.
+  _flag(role) {
+    const state = this._st(role)?.state;
+    return state === "on" ? true : state === "off" ? false : null;
   }
   _row(role, kind, short) {
     const s = this._st(role);
@@ -590,7 +604,11 @@ var PetlibroMqttLumaCard = class extends HTMLElement {
         <div class="titles"><div class="name">${esc(name)}</div><div class="sub" data-info="lastClean">${esc(sub)}</div></div>
         ${map.sleep ? `<button class="iconbtn ${sleepOn ? "on" : ""}" data-goto="gSleep" aria-label="${esc(t.sleepSettings)}" title="${esc(sleepOn ? t.sleepOn : t.sleepSettings)}"><ha-icon icon="mdi:weather-night"></ha-icon></button>` : ""}
       </div>`;
-    const binValue = this.on("binMissing") ? t.missing : this.on("binFull") ? t.full : t.ok;
+    const litter = this._flag("lowLitter");
+    const missing = this._flag("binMissing");
+    const full = this._flag("binFull");
+    const binKnown = (!map.binMissing || missing !== null) && (!map.binFull || full !== null);
+    const binValue = missing ? t.missing : full ? t.full : binKnown ? t.ok : t.unknown;
     let filterValue = "–";
     let filterWarn = false;
     const f = this._st("filter");
@@ -601,11 +619,15 @@ var PetlibroMqttLumaCard = class extends HTMLElement {
     }
     const tiles = `
       <div class="tiles">
-        ${this._tile("lowLitter", t.litter, this.on("lowLitter") ? t.low : t.ok, this.on("lowLitter"))}
-        ${this._tile(map.binMissing ? "binMissing" : "binFull", t.wasteBin, binValue, binValue !== t.ok)}
+        ${this._tile("lowLitter", t.litter, litter === null ? t.unknown : litter ? t.low : t.ok, litter === true, litter === null)}
+        ${this._tile(map.binMissing ? "binMissing" : "binFull", t.wasteBin, binValue, missing === true || full === true, binValue === t.unknown)}
         ${this._tile("filter", t.filter, filterValue, filterWarn)}
       </div>`;
-    const actions = busy ? `<div class="actions">${this._action("cancel", t.doCancel, true)}</div>` : `<div class="actions">${this._action("clean", t.doClean, true)}${this._action("level", t.doLevel)}${this._action("empty", t.doEmpty)}</div>`;
+    const cat = this.on("catInside") ? t.notWhileCat : "";
+    const bin = cat || (missing ? t.notWithoutBin : "");
+    const blocked = busy ? "" : cat || bin;
+    const actions = busy ? `<div class="actions">${this._action("cancel", t.doCancel, true)}</div>` : `<div class="actions">${this._action("clean", t.doClean, true, bin)}${this._action("level", t.doLevel, false, cat)}${this._action("empty", t.doEmpty, false, bin)}</div>
+        ${blocked ? `<div class="blocked">${esc(blocked)}</div>` : ""}`;
     const tabs = TAB_IDS.filter((id) => TABS[id].some(([, rows2]) => rows2.some(([role]) => map[role])));
     if (!tabs.includes(this._tab) && tabs[0]) this._tab = tabs[0];
     const tabBar = `<div class="tabs" role="tablist">${tabs.map((id) => `<button role="tab" aria-selected="${id === this._tab}" class="${id === this._tab ? "sel" : ""}" data-tab="${id}">${esc(t[id])}</button>`).join("")}</div>`;
@@ -711,8 +733,14 @@ var PetlibroMqttLumaCard = class extends HTMLElement {
       return;
     }
     if (d.press) {
+      if (this._pressing) return;
       if (d.press === "empty" && !window.confirm(this._t.confirmEmpty)) return;
-      void this._call("button", "press", { entity_id: map[d.press] });
+      this._pressing = true;
+      this._render();
+      void this._call("button", "press", { entity_id: map[d.press] }).finally(() => {
+        this._pressing = false;
+        this._render();
+      });
     } else if (d.toggle) {
       void this._call("switch", this.on(d.toggle) ? "turn_off" : "turn_on", { entity_id: map[d.toggle] });
     } else if (d.info && map[d.info]) {
@@ -779,6 +807,8 @@ var STYLE = `
   .tlabel { font-size: 0.75em; color: var(--secondary-text-color); }
   .tvalue { font-weight: 500; color: var(--success-color, #2e7d32); }
   .tile.warn .tvalue { color: var(--warning-color, #e65100); }
+  .tile.unknown .tvalue { color: var(--secondary-text-color); }
+  .blocked { margin-top: -4px; font-size: 0.85em; color: var(--secondary-text-color); }
   .actions { display: flex; gap: 8px; }
   .action { flex: 1; min-height: 44px; border-radius: 22px; border: 1px solid var(--primary-color); color: var(--primary-color); font-weight: 500; }
   .action.primary { background: var(--primary-color); color: var(--text-primary-color, #fff); }

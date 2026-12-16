@@ -40,6 +40,7 @@ from .const import (
 from .descriptions import ModelDefinition
 from .models import MODELS
 from .protocol import (
+    START_ACTIONS,
     STOP_PREFIX,
     STOPPABLE_ACTIONS,
     Activity,
@@ -110,6 +111,11 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
         self._cancel_pause_check: CALLBACK_TYPE | None = None
         self._pending: dict[str, asyncio.Future[Reply]] = {}
         self._last_state_request: datetime | None = None
+        # The state is live once the device was heard since this start; until
+        # then it is the saved one, possibly old.
+        self._live = False
+        # One start action at a time; stops never wait for it.
+        self._start_lock = asyncio.Lock()
         self._external_sets: OrderedDict[str, dict[str, Any]] = OrderedDict()
         self.relay: CloudRelay | None = None
         # One answer per time request, from the cloud (relay) or from here.
@@ -276,8 +282,37 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
         _LOGGER.debug("%s answered with code %s", _describe(command), reply.code)
         return reply
 
+    @property
+    def live(self) -> bool:
+        """True if the state is current: online and heard since this start."""
+        return self._live and self._online
+
     async def async_execute(self, action: str) -> None:
-        """Run an action (CLEAN, LEVELING, EMPTY, ...)."""
+        """Run an action (CLEAN, LEVELING, EMPTY, ...).
+
+        Actions that start the drum need a current state that does not speak
+        against them (see DeviceState.start_blocker), and run one at a time.
+        """
+        if action not in START_ACTIONS:
+            await self._async_execute(action)
+            return
+        if self._start_lock.locked():
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="command_pending"
+            )
+        async with self._start_lock:
+            reason = (
+                "state_unknown" if not self.live else self.data.start_blocker(action)
+            )
+            if reason is not None:
+                raise HomeAssistantError(
+                    translation_domain=DOMAIN,
+                    translation_key=reason,
+                    translation_placeholders={"action": action},
+                )
+            await self._async_execute(action)
+
+    async def _async_execute(self, action: str) -> None:
         command = execute(self.model.model, self.serial, action)
         reply = await self.async_send(command)
         if not reply.ok:
@@ -305,11 +340,13 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
         running action is unknown, every STOP_* is tried in turn.
         """
         activity = self.data.stable_activity()
-        if activity is Activity.IDLE:
+        if self.live and activity is Activity.IDLE:
             raise HomeAssistantError(
                 translation_domain=DOMAIN, translation_key="nothing_to_cancel"
             )
-        action = self.data.attributes.get("deviceAction")
+        # Without a current state (saved state after a restart) the saved
+        # action may be wrong: try every STOP_*.
+        action = self.data.attributes.get("deviceAction") if self.live else None
         self.data.note_stop_requested()
         candidates = (
             [action] if action in STOPPABLE_ACTIONS else list(STOPPABLE_ACTIONS)
@@ -414,6 +451,7 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
                     self._external_sets.popitem(last=False)
             return
         self.last_seen = dt_util.utcnow()
+        self._live = True
         self.last_message[message.topic.channel] = self.last_seen
         if is_time_request(message):
             self._async_handle_time_request(message)

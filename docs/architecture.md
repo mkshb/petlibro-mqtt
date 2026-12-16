@@ -175,6 +175,15 @@ Lumas, two fountains):
 
 - One config entry per device (unique ID = serial number). Subscriptions,
   commands, saved state, repair issues and diagnostics are per entry.
+- Start actions (clean, level, empty) are checked in the coordinator, so the
+  check holds for buttons, cards and automations alike: the state must be
+  live (online and heard from since this start, not only the saved state),
+  no operation running, no cat inside (`weightPottyPetState`; unknown does
+  not block, it is pushed only on change), and the waste bin in place for
+  cleaning and emptying. One start at a time (`command_pending`). The button
+  platform has no queue (`PARALLEL_UPDATES = 0`), so a cancel never waits
+  behind a start; without a live state a cancel tries every `STOP_*`. These
+  checks come on top of the device's own.
 - Entity unique IDs contain the serial number. The first device of a model is
   named after the model ("Luma"); every further one gets the end of its
   serial number ("Luma 7F47"), so entity IDs stay readable.

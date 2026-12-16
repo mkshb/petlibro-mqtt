@@ -386,6 +386,21 @@
     },
     "camera_unknown": {
       "message": "Die Kamera ist noch nicht erreichbar: Trage die Geräteadresse in den Optionen ein; das Gerät meldet seine Kamera beim Start."
+    },
+    "state_unknown": {
+      "message": "Nicht gestartet: Der aktuelle Zustand des Geräts ist noch nicht bekannt (offline oder seit dem Start von Home Assistant noch nicht gemeldet)."
+    },
+    "operation_running": {
+      "message": "Nicht gestartet: Das Gerät ist mit einem anderen Vorgang beschäftigt. Brich ihn zuerst ab."
+    },
+    "cat_inside": {
+      "message": "Nicht gestartet: Eine Katze ist in der Toilette."
+    },
+    "waste_bin_missing": {
+      "message": "Nicht gestartet: Der Abfallbehälter ist nicht eingesetzt."
+    },
+    "command_pending": {
+      "message": "Nicht gestartet: Eine andere Aktion wartet noch auf die Antwort des Geräts."
     }
   },
   "options": {

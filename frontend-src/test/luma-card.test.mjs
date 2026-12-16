@@ -99,3 +99,51 @@ test("without a Luma it says so", async () => {
   const card = await mount(window, "luma", {}, new FakeHass());
   assert.equal($(card, ".empty").textContent, "No PETLIBRO Luma found.");
 });
+
+test("unknown litter and waste bin are not shown as OK", async () => {
+  const window = loadCard("luma");
+  let hass = hassWithLuma();
+  const card = await mount(window, "luma", {}, hass);
+  hass = hass.set("binary_sensor.luma_low_litter", "unknown");
+  card.hass = hass;
+  card.hass = hass.set("binary_sensor.luma_waste_bin_missing", "unavailable");
+  assert.deepEqual(texts(card, ".tile .tvalue").slice(0, 2), ["Unknown", "Unknown"]);
+  assert.ok($$(card, ".tile")[0].classList.contains("unknown"));
+  assert.ok(!$$(card, ".tile")[0].classList.contains("warn"));
+});
+
+test("starts are disabled with a reason while a cat is inside or the bin is out", async () => {
+  const window = loadCard("luma");
+  let hass = hassWithLuma();
+  const card = await mount(window, "luma", {}, hass);
+  hass = hass.set("binary_sensor.luma_cat_inside", "on");
+  card.hass = hass;
+  assert.deepEqual($$(card, ".action").map((b) => b.disabled), [true, true, true]);
+  assert.equal($(card, ".blocked").textContent, "Not while a cat is inside.");
+  hass = hass.set("binary_sensor.luma_cat_inside", "off");
+  card.hass = hass;
+  card.hass = hass.set("binary_sensor.luma_waste_bin_missing", "on");
+  // Leveling turns nothing into the bin.
+  assert.deepEqual($$(card, ".action").map((b) => b.disabled), [true, false, true]);
+  assert.match($(card, ".blocked").textContent, /waste bin/);
+});
+
+test("one press at a time until the device answered", async () => {
+  const window = loadCard("luma");
+  const hass = hassWithLuma();
+  let answer;
+  hass.callService = (domain, service, data) => {
+    hass.calls.push([domain, service, data]);
+    return new Promise((resolve) => {
+      answer = resolve;
+    });
+  };
+  const card = await mount(window, "luma", {}, hass);
+  $(card, '[data-press="clean"]').click();
+  $(card, '[data-press="level"]').click();
+  assert.equal(hass.calls.length, 1);
+  assert.deepEqual($$(card, ".action").map((b) => b.disabled), [true, true, true]);
+  answer();
+  await settle();
+  assert.deepEqual($$(card, ".action").map((b) => b.disabled), [false, false, false]);
+});
