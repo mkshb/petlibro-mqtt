@@ -421,7 +421,7 @@ class DeviceState:
         visits = self.visits.get(pet_id)
         if visits is None or visits.day != self.day_of(int(self.wall_clock() * 1000)):
             return 0
-        return getattr(visits, what)
+        return int(getattr(visits, what))
 
     def _sent_at(self, payload: dict[str, Any]) -> int | None:
         """The message's device time (ms), None if it has none.

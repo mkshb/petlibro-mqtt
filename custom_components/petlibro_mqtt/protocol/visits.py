@@ -20,7 +20,7 @@ from collections import deque
 from dataclasses import dataclass, field
 import math
 from statistics import median
-from typing import Any
+from typing import Any, TypeIs
 
 # Detections this long after the end of the visit still count for it.
 WEIGHT_SLACK_MS = 5000
@@ -174,11 +174,11 @@ class UnassignedVisits:
         return visits
 
 
-def _int(value: Any) -> bool:
+def _int(value: Any) -> TypeIs[int]:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
-def _number(value: Any) -> bool:
+def _number(value: Any) -> TypeIs[int | float]:
     """A finite number (JSON allows NaN and Infinity)."""
     return (
         isinstance(value, int | float)

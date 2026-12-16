@@ -14,11 +14,13 @@ jobs:
         with:
           python-version: "3.14"
       - name: Install
-        run: pip install pytest-homeassistant-custom-component==0.13.375 PyTurboJPEG av==19.0.0 numpy ruff
+        run: pip install pytest-homeassistant-custom-component==0.13.375 PyTurboJPEG av==19.0.0 numpy ruff mypy==2.4.1
       - name: Ruff
         run: |
           ruff check .
           ruff format --check .
+      - name: Mypy (strict for the migrated modules, see pyproject.toml)
+        run: mypy
       - name: Pytest
         run: pytest -q
 

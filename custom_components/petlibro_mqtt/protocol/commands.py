@@ -41,7 +41,7 @@ class Command:
     @property
     def cmd(self) -> str:
         """The command name."""
-        return self.payload["cmd"]
+        return str(self.payload["cmd"])
 
     def encode(self) -> str:
         """JSON payload."""

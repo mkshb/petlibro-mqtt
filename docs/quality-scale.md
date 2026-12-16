@@ -78,7 +78,7 @@ Legend: ✅ met · 🟡 partly met · ❌ not met · ➖ not applicable
 |---|---|---|
 | async-dependency | 🟡 | The cloud relay uses paho in its own thread (Home Assistant's MQTT integration does the same); the camera client is asyncio. |
 | inject-websession | ➖ | No HTTP client. |
-| strict-typing | ❌ | Fully annotated in most modules, but no mypy run in CI yet. |
+| strict-typing | 🟡 | `protocol/` passes `mypy --strict` in CI; `kalay/` and the Home Assistant modules follow (plan in `pyproject.toml`). |
 
 ## Open measures
 

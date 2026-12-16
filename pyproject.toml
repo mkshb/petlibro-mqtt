@@ -26,3 +26,24 @@ section-order = ["future", "standard-library", "third-party", "homeassistant", "
 
 [tool.ruff.lint.isort.sections]
 homeassistant = ["homeassistant"]
+
+# Strict typing, introduced module by module (docs/quality-scale.md):
+#   1. protocol/ (pure Python)                      strict, checked in CI
+#   2. kalay/ (pure asyncio, 33 errors to fix)       next
+#   3. the Home Assistant modules (about 40 errors)  after that
+# Modules not yet migrated are imported but not reported.
+[tool.mypy]
+python_version = "3.13"
+ignore_missing_imports = true
+explicit_package_bases = true
+namespace_packages = true
+files = ["custom_components/petlibro_mqtt/protocol"]
+
+[[tool.mypy.overrides]]
+module = ["custom_components.petlibro_mqtt", "custom_components.petlibro_mqtt.*"]
+ignore_errors = true
+
+[[tool.mypy.overrides]]
+module = ["custom_components.petlibro_mqtt.protocol", "custom_components.petlibro_mqtt.protocol.*"]
+ignore_errors = false
+strict = true
