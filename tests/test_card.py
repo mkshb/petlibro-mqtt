@@ -1,4 +1,4 @@
-"""The Luma card shipped with the integration."""
+"""The cards shipped with the integration."""
 
 import json
 from pathlib import Path
@@ -12,15 +12,18 @@ from homeassistant.core import HomeAssistant
 
 from custom_components.petlibro_mqtt import card
 from custom_components.petlibro_mqtt.const import DOMAIN
+from custom_components.petlibro_mqtt.models import MODELS
 
 COMPONENT = Path(card.__file__).parent
 CARD_JS = COMPONENT / "frontend" / "petlibro-mqtt-luma-card.js"
-# The card's source; the shipped file is built from it (frontend-src/).
-CARD_TS = COMPONENT.parents[1] / "frontend-src" / "src" / "petlibro-mqtt-luma-card.ts"
+# The cards' sources; the shipped files are built from them (frontend-src/).
+SOURCES = COMPONENT.parents[1] / "frontend-src" / "src"
+CARD_TS = SOURCES / "petlibro-mqtt-luma-card.ts"
+FOUNTAIN_CARD_TS = SOURCES / "petlibro-mqtt-fountain-card.ts"
 
 
-def _card_roles() -> dict[str, tuple[str, str]]:
-    source = CARD_TS.read_text(encoding="utf-8")
+def _card_roles(source_file: Path = CARD_TS) -> dict[str, tuple[str, str]]:
+    source = source_file.read_text(encoding="utf-8")
     block = source.split("const ROLES = {", 1)[1].split("};", 1)[0]
     return {
         role: (domain, key)
@@ -43,6 +46,25 @@ def test_card_roles_match_entities() -> None:
     assert not missing
 
 
+def test_fountain_card_roles_match_entities() -> None:
+    """The same for the fountain card, against the fountain model."""
+    model = MODELS["PLWF116"]
+    keys = {
+        (platform, description.translation_key)
+        for platform, descriptions in (
+            ("sensor", model.sensors),
+            ("binary_sensor", model.binary_sensors),
+            ("switch", model.switches),
+            ("select", model.selects),
+            ("time", model.times),
+        )
+        for description in descriptions
+    }
+    roles = _card_roles(FOUNTAIN_CARD_TS)
+    assert len(roles) >= 14
+    assert set(roles.values()) <= keys
+
+
 async def test_card_served_once(hass: HomeAssistant) -> None:
     register = AsyncMock()
     hass.http = Mock(async_register_static_paths=register)
@@ -62,8 +84,8 @@ async def test_card_added_to_frontend(hass: HomeAssistant) -> None:
     ) as add_extra_js_url:
         await card.async_setup_cards(hass)
     urls = [call.args[1] for call in add_extra_js_url.call_args_list]
-    assert len(urls) == 3
-    for name, url in zip(("luma", "visits", "pet"), urls, strict=True):
+    assert len(urls) == 4
+    for name, url in zip(("luma", "visits", "pet", "fountain"), urls, strict=True):
         assert re.fullmatch(
             rf"/{DOMAIN}/frontend/petlibro-mqtt-{name}-card\.js\?v=[0-9a-f]{{12}}",
             url,

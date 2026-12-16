@@ -160,6 +160,9 @@
       "water_weight": {
         "name": "Weight on scale"
       },
+      "battery": {
+        "name": "Battery"
+      },
       "battery_state": {
         "name": "Battery state",
         "state": {

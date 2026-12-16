@@ -24,6 +24,7 @@ CARDS = (
     "petlibro-mqtt-luma-card.js",
     "petlibro-mqtt-visits-card.js",
     "petlibro-mqtt-pet-card.js",
+    "petlibro-mqtt-fountain-card.js",
 )
 _DATA_KEY = f"{DOMAIN}_cards_registered"
 

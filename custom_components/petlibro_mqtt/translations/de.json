@@ -160,6 +160,9 @@
       "water_weight": {
         "name": "Gewicht auf der Waage"
       },
+      "battery": {
+        "name": "Akku"
+      },
       "battery_state": {
         "name": "Akkuzustand",
         "state": {

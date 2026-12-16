@@ -4,7 +4,12 @@
 import { build } from "esbuild";
 
 const OUT = "../custom_components/petlibro_mqtt/frontend";
-const CARDS = ["petlibro-mqtt-luma-card", "petlibro-mqtt-visits-card", "petlibro-mqtt-pet-card"];
+const CARDS = [
+  "petlibro-mqtt-luma-card",
+  "petlibro-mqtt-visits-card",
+  "petlibro-mqtt-pet-card",
+  "petlibro-mqtt-fountain-card",
+];
 
 for (const card of CARDS) {
   await build({
