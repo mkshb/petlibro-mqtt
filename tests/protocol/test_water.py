@@ -118,3 +118,30 @@ def test_apply_reports_a_change() -> None:
     state = DeviceState()
     assert state.apply(msg) is True
     assert state.water.weight == 1234
+
+
+def test_state_request_answered_with_the_state() -> None:
+    """The fountain answers ATTR_GET_SERVICE on event/post with its state
+    (seen on firmware 0.3.62, 2026-12-16)."""
+    msg = parse_message(
+        f"dl/{FOUNTAIN_MODEL}/{FOUNTAIN_SERIAL}/device/event/post",
+        json.dumps(
+            {
+                "cmd": "ATTR_GET_SERVICE",
+                "msgId": "get1",
+                "code": 0,
+                "ts": 1797447168000,
+                "powerType": 3,
+                "electricQuantity": 100,
+                "batteryState": "CHARGING",
+                "lightSwitch": True,
+                "lightAgingType": 1,
+            }
+        ),
+    )
+    assert msg is not None
+    state = DeviceState()
+    assert state.apply(msg) is True
+    assert state.attributes["electricQuantity"] == 100
+    assert state.attributes["lightAgingType"] == 1
+    assert "code" not in state.attributes

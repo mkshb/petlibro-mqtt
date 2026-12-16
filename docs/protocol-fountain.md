@@ -48,6 +48,11 @@ what is written there matched this fountain except where noted below.
 field below; later pushes carry the settings and what changed. There is no
 Luma-style full snapshot of 50+ fields.
 
+`ATTR_GET_SERVICE` (service/sub) is answered on **event/post** with
+`cmd` `ATTR_GET_SERVICE`, the request's `msgId`, `code` 0 and the same fields
+as the first push (firmware 0.3.62). The Luma answers with an
+`ATTR_PUSH_EVENT` instead.
+
 | Field | Meaning |
 |-------|---------|
 | `powerType`, `batteryState`, `electricQuantity` | See Power. |

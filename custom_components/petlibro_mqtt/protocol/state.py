@@ -274,6 +274,10 @@ class DeviceState:
         match message.cmd:
             case "ATTR_PUSH_EVENT":
                 self._apply_push(payload)
+            case "ATTR_GET_SERVICE":
+                # The fountain answers the state request on event/post with
+                # the state itself; the Luma answers with ATTR_PUSH_EVENT.
+                self._apply_push(payload)
             case "DEVICE_EXECUTE_EVENT":
                 self._apply_execute(payload)
             case "DEVICE_START_EVENT":

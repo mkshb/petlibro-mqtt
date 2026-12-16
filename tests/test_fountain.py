@@ -114,6 +114,38 @@ async def test_state_after_the_capture(
     assert platforms == {"sensor", "binary_sensor", "switch", "select", "time"}
 
 
+async def test_state_request_answer(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient
+) -> None:
+    """The fountain answers ATTR_GET_SERVICE on event/post with its state."""
+    entry = _entry(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    sent = [
+        json.loads(call.args[1])
+        for call in mqtt_mock.async_publish.call_args_list
+        if call.args[0].endswith("/device/service/sub")
+    ]
+    request = next(m for m in sent if m["cmd"] == "ATTR_GET_SERVICE")
+    answer = {
+        "cmd": "ATTR_GET_SERVICE",
+        "msgId": request["msgId"],
+        "code": 0,
+        "ts": 1797447168000,
+        "powerType": 3,
+        "electricQuantity": 100,
+        "batteryState": "CHARGING",
+        "lightSwitch": True,
+        "lightAgingType": 1,
+    }
+    async_fire_mqtt_message(hass, EVENT_POST, json.dumps(answer))
+    await hass.async_block_till_done()
+    assert _state(hass, "sensor.dockstream_battery") == "100"
+    assert _state(hass, "binary_sensor.dockstream_power_supply") == STATE_ON
+    assert _state(hass, "switch.dockstream_light") == STATE_ON
+    assert _state(hass, "select.dockstream_light_hours") == "always"
+
+
 async def test_update_to_0_3_62(
     hass: HomeAssistant, mqtt_mock: MqttMockHAClient
 ) -> None:
