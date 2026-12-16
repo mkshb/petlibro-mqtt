@@ -92,6 +92,27 @@ def parse_message(topic: str, payload: str | bytes) -> Message | None:
     parsed_topic = Topic.parse(topic)
     if parsed_topic is None:
         return None
+    return _decode(parsed_topic, payload)
+
+
+def parse_broadcast(topic: str, payload: str | bytes) -> Message | None:
+    """Decode a message on a model broadcast (dl/<model>/device/broadcast/sub).
+
+    It has no serial number; the topic gets an empty one and the channel
+    "broadcast".
+    """
+    parts = topic.split("/")
+    if (
+        len(parts) != 5
+        or parts[0] != TOPIC_PREFIX
+        or not parts[1]
+        or parts[2:] != ["device", "broadcast", str(Direction.CLOUD)]
+    ):
+        return None
+    return _decode(Topic(parts[1], "", "broadcast", Direction.CLOUD), payload)
+
+
+def _decode(parsed_topic: Topic, payload: str | bytes) -> Message | None:
     try:
         data = json.loads(payload)
     except ValueError:

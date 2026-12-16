@@ -14,6 +14,12 @@
 
 ### Fixed
 
+- Cloud relay: an action from the cloud that starts the drum is passed on
+  only with a valid send time at most 120 s old and at most 30 s ahead; one
+  without a send time, or far ahead, is dropped instead of run. This now
+  also holds for actions on the model broadcast. Stops are dropped only when
+  known to be old. The network guide describes how to install a wanted
+  firmware update, which the relay never passes on.
 - Messages the Luma queued while disconnected and sends after newer ones
   (seen after a reconnect) no longer turn back newer values: every field
   keeps the device time of its value. A boot or a corrected clock starts

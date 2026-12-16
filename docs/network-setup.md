@@ -307,6 +307,22 @@ connection, so it has the rights of `homeassistant`.
 - Home Assistant's broker user can read and command every PETLIBRO device.
   That is what the integration needs.
 
+## Firmware updates
+
+With the rules in place the device does not get firmware updates: the
+integration's cloud relay never passes `device/ota/sub` on, because an
+update could remove the plain-MQTT fallback the local setup depends on (the
+setup was tested with firmware 1.0.21). If you want an update anyway:
+
+1. Note the firmware shown in Home Assistant (device page).
+2. Turn off the device's two router rules (block of 8883, redirect of 1883)
+   and power the device off and on, so it connects to the cloud directly.
+3. Start the update in the PETLIBRO app and wait until it is done.
+4. Turn the rules on again and power the device off and on.
+5. Check that it shows up in Home Assistant again. If it does not, the new
+   firmware may no longer fall back to plain MQTT: please open an issue with
+   the firmware version.
+
 ## When changes take effect
 
 The device decides where to connect only when it builds its MQTT connection.

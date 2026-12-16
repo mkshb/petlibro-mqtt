@@ -24,6 +24,7 @@ from homeassistant.util import dt as dt_util
 
 from .cloud_mqtt import CLOUD_HOST, CLOUD_KEY_PINS, CloudConnection, CloudStatus
 from .const import (
+    ACTION_CLOCK_SKEW,
     BLOCKED_DOWNLINK_CHANNELS,
     CONF_ADVANCED,
     CONF_CLOUD_HOST,
@@ -40,12 +41,13 @@ from .protocol import (
     Direction,
     TimeAnswerer,
     TimeAnswers,
-    action_age,
     broadcast_topic,
     device_topic,
     device_uplink_filter,
     is_time_reply,
+    parse_broadcast,
     parse_message,
+    stale_action,
 )
 from .protocol.ntp import NTP_CHANNEL
 
@@ -251,20 +253,29 @@ class CloudRelay:
         return True
 
     def _is_stale_action(self, topic: str, payload: bytes) -> bool:
-        message = parse_message(topic, payload)
+        message = (
+            parse_broadcast(topic, payload)
+            if topic == self._broadcast
+            else parse_message(topic, payload)
+        )
         if message is None:
             return False
         now_ms = int(dt_util.utcnow().timestamp() * 1000)
-        age = action_age(message, now_ms)
-        if age is None or age <= STALE_ACTION_AGE.total_seconds():
+        reason = stale_action(
+            message,
+            now_ms,
+            STALE_ACTION_AGE.total_seconds(),
+            ACTION_CLOCK_SKEW.total_seconds(),
+        )
+        if reason is None:
             return False
         self.stale_action_count += 1
         _LOGGER.warning(
-            "Dropped %s %s from the cloud for %s: sent %d s ago",
+            "Dropped %s %s from the cloud for %s: %s",
             message.cmd,
             message.payload.get("action"),
             self._entry.title,
-            age,
+            reason,
         )
         return True
 

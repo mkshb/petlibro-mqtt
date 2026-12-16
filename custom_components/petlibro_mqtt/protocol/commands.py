@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+import math
 import time
 from typing import Any
 import uuid
@@ -139,6 +140,38 @@ def action_age(message: Message, now_ms: int) -> float | None:
     if not isinstance(sent, int | float) or isinstance(sent, bool):
         return None
     return (now_ms - sent) / 1000
+
+
+def stale_action(
+    message: Message, now_ms: int, max_age: float, max_ahead: float
+) -> str | None:
+    """Why an action from the cloud must not reach the device, None if it may.
+
+    For DEVICE_EXECUTE_SERVICE on any channel (also the model broadcast).
+    The cloud keeps messages for an offline session and delivers them later.
+    A start (anything but STOP_*) needs a valid send time (`ts`, ms) at most
+    `max_age` seconds old and at most `max_ahead` seconds ahead (clock skew);
+    without one its age is unknown and it is dropped. A stop is dropped only
+    when it is known to be older than `max_age`: stopping is the safe side.
+    The app's actions arrived 0.05 s after their `ts` in the captures.
+    """
+    if message.topic.direction is not Direction.CLOUD or message.cmd != CMD_EXECUTE:
+        return None
+    action = message.payload.get("action")
+    stop = isinstance(action, str) and action.startswith(STOP_PREFIX)
+    sent = message.payload.get("ts")
+    if (
+        not isinstance(sent, int | float)
+        or isinstance(sent, bool)
+        or not math.isfinite(sent)
+    ):
+        return None if stop else "no valid send time"
+    age = (now_ms - sent) / 1000
+    if age > max_age:
+        return f"sent {age:.0f} s ago"
+    if age < -max_ahead and not stop:
+        return f"sent {-age:.0f} s in the future"
+    return None
 
 
 def parse_reply(message: Message) -> Reply | None:

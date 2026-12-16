@@ -6,9 +6,11 @@ from custom_components.petlibro_mqtt.protocol import (
     action_age,
     attr_get,
     execute,
+    parse_broadcast,
     parse_message,
     parse_reply,
     settings_from_command,
+    stale_action,
 )
 from tests.replay import FIXTURE_CLEANS, MODEL, SERIAL, load_capture
 
@@ -135,3 +137,41 @@ def test_action_age() -> None:
     # No usable timestamp: no age.
     assert action_age(message("DEVICE_EXECUTE_SERVICE", "x"), now) is None
     assert action_age(message("DEVICE_EXECUTE_SERVICE", True), now) is None
+
+
+def test_stale_action() -> None:
+    service = f"dl/{MODEL}/{SERIAL}/device/service/sub"
+    broadcast = f"dl/{MODEL}/device/broadcast/sub"
+    now = 1_797_250_000_000
+
+    def verdict(action: str, ts: object = None, topic: str = service, **extra):
+        payload = {"cmd": "DEVICE_EXECUTE_SERVICE", "action": action, "msgId": "m"}
+        if ts is not None:
+            payload["ts"] = ts
+        parse = parse_broadcast if topic == broadcast else parse_message
+        message = parse(topic, json.dumps({**payload, **extra}))
+        assert message is not None
+        return stale_action(message, now, 120, 30)
+
+    # Current starts and stops pass.
+    assert verdict("CLEAN", now - 5_000) is None
+    assert verdict("STOP_CLEAN", now - 5_000) is None
+    # Old: dropped, starts and stops.
+    assert verdict("CLEAN", now - 1_482_000) == "sent 1482 s ago"
+    assert verdict("STOP_CLEAN", now - 1_482_000) == "sent 1482 s ago"
+    # A start without a valid time is dropped; a stop goes through.
+    for bad in (None, "x", True):
+        assert verdict("EMPTY", bad) == "no valid send time"
+        assert verdict("STOP_EMPTY", bad) is None
+    # Far ahead (clock or forged): a start is dropped, a stop passes.
+    assert verdict("LEVELING", now + 60_000) == "sent 60 s in the future"
+    assert verdict("LEVELING", now + 10_000) is None
+    assert verdict("STOP_LEVELING", now + 60_000) is None
+    # Also through the model broadcast.
+    assert verdict("CLEAN", None, broadcast) == "no valid send time"
+    # Settings are not actions.
+    message = parse_message(
+        service, json.dumps({"cmd": "ATTR_SET_SERVICE", "msgId": "s"})
+    )
+    assert message is not None
+    assert stale_action(message, now, 120, 30) is None

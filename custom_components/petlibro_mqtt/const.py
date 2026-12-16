@@ -43,6 +43,8 @@ BLOCKED_DOWNLINK_CHANNELS: Final = ("ota",)
 # cloud delivers what it kept while the relay was off, possibly hours late.
 # Settings still pass, so the device matches what the app shows.
 STALE_ACTION_AGE: Final = timedelta(seconds=120)
+# How far an action's send time may be ahead of Home Assistant's clock.
+ACTION_CLOCK_SKEW: Final = timedelta(seconds=30)
 
 NETWORK_GUIDE_URL: Final = (
     "https://github.com/mkshb/petlibro-mqtt/blob/main/docs/network-setup.md"

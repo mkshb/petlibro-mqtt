@@ -373,6 +373,31 @@ async def test_late_actions_are_dropped(
     assert diagnostics["cloud_relay"]["stale_action_count"] == 1
 
 
+async def test_unverifiable_starts_are_dropped(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, relay_entry: MockConfigEntry
+) -> None:
+    """A start without a send time, or through the broadcast, is not passed on."""
+    connection = await _setup(hass, relay_entry)
+    mqtt_mock.async_publish.reset_mock()
+
+    def command(action: str, msg_id: str) -> bytes:
+        payload = {"cmd": "DEVICE_EXECUTE_SERVICE", "action": action}
+        return json.dumps({**payload, "msgId": msg_id}).encode()
+
+    no_time_clean = command("CLEAN", "1")
+    no_time_stop = command("STOP_CLEAN", "2")
+    await hass.async_add_executor_job(connection.on_message, SERVICE_SUB, no_time_clean)
+    await hass.async_add_executor_job(connection.on_message, SERVICE_SUB, no_time_stop)
+    await hass.async_add_executor_job(
+        connection.on_message, BROADCAST_SUB, command("EMPTY", "3")
+    )
+    await hass.async_block_till_done()
+    published = [call.args[1] for call in mqtt_mock.async_publish.call_args_list]
+    assert published == [no_time_stop]
+    diagnostics = await async_get_config_entry_diagnostics(hass, relay_entry)
+    assert diagnostics["cloud_relay"]["stale_action_count"] == 2
+
+
 async def test_cloud_commands_reach_the_coordinator(
     hass: HomeAssistant, mqtt_mock: MqttMockHAClient, relay_entry: MockConfigEntry
 ) -> None:

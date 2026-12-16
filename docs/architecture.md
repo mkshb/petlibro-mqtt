@@ -51,10 +51,11 @@ the cloud itself:
 - Uplink `dl/<model>/<SN>/device/+/post`: local → cloud.
 - Downlink `.../device/{service,event,ntp,config,system}/sub` and
   `dl/<model>/device/broadcast/sub`: cloud → local.
-- **`device/ota/sub` is not relayed by default.** A firmware update could
-  remove the plain-1883 fallback and end local operation. For a wanted update,
-  let the device connect to the cloud directly for a moment, or turn on an
-  explicit "allow firmware updates" option.
+- **`device/ota/sub` is never relayed** (and the relay unsubscribes it from
+  the shared session). A firmware update could remove the plain-1883 fallback
+  and end local operation. There is no option to relay it; for a wanted
+  update the device connects to the cloud directly for a while (network
+  guide, "Firmware updates").
 - TLS, checked against a pinned public key (base64 SHA-256 of the leaf
   certificate's SubjectPublicKeyInfo) plus the host name in the certificate,
   before the login is sent. SNI `mqtt.us.petlibro.com`. A key pin survives a
@@ -65,10 +66,16 @@ the cloud itself:
   local DNS override that points the host at HA does not make the integration
   connect to itself. Host name and pins can be changed in the advanced options.
 - Uplink messages are dropped, not queued, while the cloud is not connected.
-- Actions from the cloud (`DEVICE_EXECUTE_SERVICE`: clean, empty, level,
-  stop) older than 120 s are dropped and logged: the cloud keeps them in the
-  persistent session while the relay is off and delivers them later. Settings
-  pass even when late.
+- Actions from the cloud (`DEVICE_EXECUTE_SERVICE`, on any channel including
+  the model broadcast) are checked against their send time `ts` before they
+  reach the device: the cloud keeps them in the persistent session while the
+  relay is off and delivers them later. A start (clean, empty, level, or an
+  unknown action) passes only with a valid `ts` at most 120 s old and at most
+  30 s ahead of Home Assistant's clock; without one its age is unknown and it
+  is dropped. A stop is dropped only when it is known to be older than 120 s.
+  Drops are logged and counted (diagnostics: `stale_action_count`). The app's
+  actions came 0.05 s after their `ts` in the captures. Settings pass even
+  when late.
 - Repairs: a refused login (wrong device credentials) stops the relay until the
   options are saved again; a key mismatch keeps retrying. Both raise a repair
   issue. A diagnostic sensor shows the relay status.
