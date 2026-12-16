@@ -51,8 +51,9 @@ In the examples: device `192.168.1.50`, broker `192.168.1.10`.
 **Several devices.** The rules are the same for every PETLIBRO device. Repeat
 them per device, or use an address group / list (UniFi: IP group, OpenWrt:
 `ipset`, OPNsense/pfSense: alias, MikroTik: address list) as the source. Each
-device logs in with its own user name and password, and each needs its own
-login on the broker.
+device logs in with its own user name and password (seen on one Luma; whether
+two devices could share a login is not known), and each needs its own login
+on the broker.
 
 ## Router recipes
 
@@ -216,19 +217,95 @@ logins:
     password: <device password>
 ```
 
-**Your own Mosquitto with ACLs.** The device needs its own topics, Home
-Assistant needs to read them and send commands:
+## Broker access rights (ACLs)
+
+Without ACLs every broker user may read and write every topic. Then any
+client on your broker can read the device's state and send it commands. With
+the cloud relay on it can even talk to the PETLIBRO cloud as the device: the
+relay passes the device's own `…/device/+/post` topics up to the cloud, as
+they arrive on your broker. So give each device only its own topics.
+
+What the parts need (`<model>` is `PLLB001` for the Luma, `<serial>` the
+serial number, both shown in the integration):
+
+| Who | Writes | Reads |
+|---|---|---|
+| The device | `dl/<model>/<serial>/device/+/post` | `dl/<model>/<serial>/device/+/sub`, `dl/<model>/device/broadcast/sub` |
+| Home Assistant (integration and relay) | `dl/+/+/device/+/sub`, `dl/+/device/broadcast/sub` | `dl/#` |
+
+Bind the rights to the device's **user name**, not to its client id. A
+`pattern … %c` rule (`%c` = client id) holds for every user of the broker,
+and a client picks its client id itself: any user could log in with a
+device's serial number as client id and get that device's topics.
+
+**Your own Mosquitto.** In the file named by `acl_file`:
 
 ```
-# every PETLIBRO device: only its own topics (client id = serial number)
-pattern readwrite dl/+/%c/#
-pattern read dl/+/device/broadcast/sub
+# One block per device: its login, its serial number.
+user <device user name>
+topic readwrite dl/PLLB001/<serial>/#
+topic read dl/PLLB001/device/broadcast/sub
 
+# Home Assistant's broker user.
 user <home assistant user>
 topic read dl/#
 topic write dl/+/+/device/+/sub
 topic write dl/+/device/broadcast/sub
 ```
+
+`readwrite dl/PLLB001/<serial>/#` is the same range of topics as the
+`pattern readwrite dl/+/%c/#` this guide named before, which was tested with
+a Luma; only the binding to the login is new. Narrower is possible
+(`write …/device/+/post`, `read …/device/+/sub`) but not tested: if the device
+subscribes to a wider filter than `…/device/+/sub`, the broker refuses the
+subscription and commands no longer arrive. If you try it, check that a
+command from Home Assistant (for example *Level*) still works.
+
+**Mosquitto add-on (Home Assistant OS).** The add-on has no ACLs unless you
+turn them on, and then Home Assistant's own users need full access:
+
+1. In the add-on's configuration set
+   ```yaml
+   customize:
+     active: true
+     folder: mosquitto
+   ```
+2. Create `/share/mosquitto/acl.conf` containing
+   `acl_file /share/mosquitto/accesscontrollist`.
+3. Create `/share/mosquitto/accesscontrollist`:
+   ```
+   user addons
+   topic readwrite #
+
+   user homeassistant
+   topic readwrite #
+
+   user <device user name>
+   topic readwrite dl/PLLB001/<serial>/#
+   topic read dl/PLLB001/device/broadcast/sub
+   ```
+   plus your other MQTT users with the topics they need.
+4. Restart the add-on.
+
+The users `homeassistant` and `addons` must keep `readwrite #` (the add-on's
+documentation says so); the integration uses Home Assistant's MQTT
+connection, so it has the rights of `homeassistant`.
+
+**What ACLs do not do.**
+
+- Local MQTT is unencrypted: the local path is the device's fallback to
+  plain MQTT on 1883 (whether it would accept your broker's certificate on
+  8883 is not known). Anyone who can see the traffic between device and
+  broker sees the device's login, its state and the commands. Keep the
+  device in a network you control, ideally an IoT network, with no access to
+  your other networks beyond the broker. Its internet access is only for the
+  app (see [What has to happen](#what-has-to-happen)); the cloud relay runs
+  in Home Assistant and does not need it.
+- The device's login is the same one it uses for the PETLIBRO cloud. With it,
+  someone could connect to the cloud as the device. Treat it like a password:
+  do not post it, and remove it from captures (`tools/sanitize_capture.py`).
+- Home Assistant's broker user can read and command every PETLIBRO device.
+  That is what the integration needs.
 
 ## When changes take effect
 
