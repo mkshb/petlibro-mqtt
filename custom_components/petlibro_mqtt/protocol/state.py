@@ -5,6 +5,7 @@ Pure Python, no Home Assistant imports.
 
 from __future__ import annotations
 
+from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -17,8 +18,11 @@ from .pets import Pet
 from .visits import (
     DEFECATION,
     LATE_WEIGHT_MS,
+    MIN_UNASSIGNED_S,
+    POTTY_MATCH_MS,
     URINATION,
     PetVisits,
+    UnassignedVisits,
     WeightLog,
     potty_event,
 )
@@ -96,6 +100,8 @@ class DeviceState:
     pets: tuple[Pet, ...] | None = None
     # Visits per pet ID, from PET_POTTY_EVENT.
     visits: dict[int, PetVisits] = field(default_factory=dict)
+    # Visits the device gave to no pet (no PET_POTTY_EVENT).
+    unassigned: UnassignedVisits = field(default_factory=UnassignedVisits)
     # Seconds clock for the pause grace period. Not part of the state.
     clock: Callable[[], float] = field(
         default=time.monotonic, repr=False, compare=False
@@ -114,6 +120,18 @@ class DeviceState:
     _weights: WeightLog = field(default_factory=WeightLog, repr=False, compare=False)
     # The last visit (pet ID, start ms, duration s), for weights that come late.
     _last_visit: tuple[int, int, int] | None = field(
+        default=None, repr=False, compare=False
+    )
+    # A cat on the scale (weightPottyPetState): since when (ms), and whether
+    # the device was working then.
+    _presence: tuple[int, bool] | None = field(default=None, repr=False, compare=False)
+    # Start times (ms) of the last PET_POTTY_EVENTs.
+    _potty_starts: deque[int] = field(
+        default_factory=lambda: deque(maxlen=8), repr=False, compare=False
+    )
+    # The last unassigned visit (start, end ms) and the values before it, to
+    # take it back if its PET_POTTY_EVENT still comes.
+    _unassigned_undo: tuple[int, int, int | None, int | None] | None = field(
         default=None, repr=False, compare=False
     )
     _paused_since: float | None = field(default=None, repr=False, compare=False)
@@ -249,6 +267,14 @@ class DeviceState:
         if (event := potty_event(payload)) is None:
             return
         pet_id, start, duration = event
+        self._potty_starts.append(start)
+        if (undo := self._unassigned_undo) is not None and (
+            undo[0] - POTTY_MATCH_MS <= start <= undo[1] + POTTY_MATCH_MS
+        ):
+            # The device's verdict came after all: not unassigned.
+            self._unassigned_undo = None
+            self.unassigned.count = max(0, self.unassigned.count - 1)
+            self.unassigned.last_start, self.unassigned.last_duration = undo[2:]
         visits = self.visits.setdefault(pet_id, PetVisits())
         if visits.last_start is not None and start <= visits.last_start:
             return  # the same visit again, or an old one
@@ -263,6 +289,40 @@ class DeviceState:
         visits.last_weight = visits.last_waste = None
         self._last_visit = (pet_id, start, duration)
         self._refresh_last_visit()
+
+    def _track_presence(self, present: Any, sent: Any) -> None:
+        """Count a visit without PET_POTTY_EVENT when the cat left the scale."""
+        if not isinstance(present, bool) or not isinstance(sent, int):
+            return
+        if present:
+            if self._presence is None:
+                self._presence = (sent, self.is_running)
+            return
+        if self._presence is None:
+            return
+        start, busy = self._presence
+        self._presence = None
+        duration = round((sent - start) / 1000)
+        if busy or self.is_running or duration < MIN_UNASSIGNED_S:
+            return
+        if any(
+            start - POTTY_MATCH_MS <= potty <= sent + POTTY_MATCH_MS
+            for potty in self._potty_starts
+        ):
+            return
+        visits = self.unassigned
+        self._unassigned_undo = (start, sent, visits.last_start, visits.last_duration)
+        day = self.day_of(start)
+        if visits.day != day:
+            visits.day, visits.count = day, 0
+        visits.count += 1
+        visits.last_start, visits.last_duration = start, duration
+
+    def unassigned_today(self) -> int:
+        """Visits today (local day) that the device gave to no pet."""
+        if self.unassigned.day != self.day_of(int(self.wall_clock() * 1000)):
+            return 0
+        return self.unassigned.count
 
     def _update_late(self, payload: dict[str, Any]) -> None:
         """Data of a visit that comes after PET_POTTY_EVENT.
@@ -325,6 +385,8 @@ class DeviceState:
             and self.is_running
         )
         self.attributes.update(attrs)
+        if "weightPottyPetState" in attrs and len(attrs) < FULL_PUSH_MIN_KEYS:
+            self._track_presence(attrs["weightPottyPetState"], payload.get("ts"))
         if finished:
             self._finish(self.attributes.get("deviceAction"), payload.get("ts"))
 
@@ -405,6 +467,7 @@ class DeviceState:
             self.last_action_end,
             self.last_clean,
             repr({pet: v.as_dict() for pet, v in sorted(self.visits.items())}),
+            repr(self.unassigned.as_dict()),
         )
 
     def as_dict(self) -> dict[str, Any]:
@@ -421,6 +484,7 @@ class DeviceState:
             "last_clean": self.last_clean,
             "pets": None if self.pets is None else [pet.as_dict() for pet in self.pets],
             "visits": {str(pet): v.as_dict() for pet, v in self.visits.items()},
+            "unassigned": self.unassigned.as_dict(),
         }
 
     @classmethod
@@ -447,6 +511,7 @@ class DeviceState:
             for key, value in visits.items():
                 if str(key).isdigit() and (restored := PetVisits.from_dict(value)):
                     state.visits[int(key)] = restored
+        state.unassigned = UnassignedVisits.from_dict(data.get("unassigned"))
         if state.activity is Activity.PAUSED:
             # Paused before the restart: no grace period, show it right away.
             state._paused_since = float("-inf")

@@ -421,7 +421,7 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
 
     @callback
     def _async_new_day(self, _now: datetime) -> None:
-        if self.data.visits:
+        if self.data.visits or self.data.unassigned.count:
             self.async_update_listeners()
 
     @callback

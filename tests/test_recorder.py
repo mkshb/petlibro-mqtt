@@ -284,7 +284,9 @@ async def test_visit_with_lead_in(
     assert 2.5 <= meta["lead_in"] <= 4
     assert 7 <= meta["duration"] <= 9.5
     assert meta["detections"] == ["cat", "urination"]
-    assert meta["pets"] == [{"id": 7, "name": "7"}]
+    # The camera matched pet 7, the device gave the visit to no pet.
+    assert meta["pets"] == []
+    assert meta["camera_pets"] == [{"id": 7, "name": "7"}]
     # The scale's values during the clip, net of the tare: their median.
     assert meta["weight"] == 4045
     folder = tmp_path / "luma-beef" / clip.day

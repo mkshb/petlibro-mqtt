@@ -105,6 +105,9 @@
       "pets": {
         "name": "Haustiere"
       },
+      "unassigned_visits_today": {
+        "name": "Besuche ohne Zuordnung heute"
+      },
       "pet_last_visit": {
         "name": "Letzter Besuch ({device})"
       },

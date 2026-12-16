@@ -237,6 +237,19 @@ into the state, not replace it.
   - `reidScore` is the cosine similarity between the embedding of the
     current detection and the reference, times 100 (0.748 → 74, 0.691 → 69,
     0.622 → 62); `visualScore` is the same value unscaled.
+- Visits without a verdict (2026-12-16, same toy):
+  - A 9 s visit (`weightPottyPetState` on 9 s): the camera matched the pet
+    (`AI_DETECTION_EVENTS` with `petId`, `reidScore` 80), yet the device
+    sent neither `PET_POTTY_EVENT` nor `TRACK_POINT_EVENT`. The app lists
+    the visit as "Pet activity", without a cat. Probably from the cloud's
+    video analysis; nothing about it comes over MQTT.
+  - A 24 s visit right after it got `PET_POTTY_EVENT` with the pet as usual.
+  - So `petId` in `AI_DETECTION_EVENTS` is the camera's match, not the
+    verdict: only `PET_POTTY_EVENT` counts for a pet.
+  - `PET_POTTY_EVENT` came at the latest together with
+    `weightPottyPetState: false`, once 8 s before it (all 8 visits with an
+    event in the captures). `weightPottyPetState` also turns on for 1 to
+    3 s without a cat (a paw, the drum returning after a clean).
 
 ### Pet profiles
 

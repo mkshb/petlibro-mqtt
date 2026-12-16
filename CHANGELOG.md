@@ -28,6 +28,10 @@
   days, weight over 30 days and the last visit to play. The picture comes
   from an entity, Media, a URL, or the cat cut out of its last recorded
   visit.
+- Visits the device gives to no pet (a short visit, for example) no longer
+  carry the cat the camera matched: the visits card shows it as a guess
+  (*Mia?*), and it counts for no pet, as in the app. New Luma sensor
+  *Unassigned visits today*.
 - A 90-second explainer video of the network setup, linked from the README
   and the network guide (source and render script in `tools/explainer/`).
 - Odor control: the switch for keeping the odor control running after

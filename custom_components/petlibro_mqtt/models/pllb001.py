@@ -73,6 +73,16 @@ def _odor_trigger(state: DeviceState) -> str | None:
     return raw.lower()
 
 
+def _unassigned_attributes(state: DeviceState) -> dict[str, Any] | None:
+    visits = state.unassigned
+    if visits.last_start is None:
+        return None
+    return {
+        "last_visit": _ms_to_datetime(visits.last_start),
+        "last_duration": visits.last_duration,
+    }
+
+
 def _pets_attributes(state: DeviceState) -> dict[str, Any] | None:
     if state.pets is None:
         return None
@@ -142,6 +152,14 @@ SENSORS: tuple[PetlibroSensorDescription, ...] = (
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda state: None if state.pets is None else len(state.pets),
         attributes_fn=_pets_attributes,
+    ),
+    # Visits the device gave to no pet; the app shows them as "Pet activity".
+    PetlibroSensorDescription(
+        key="unassigned_visits_today",
+        translation_key="unassigned_visits_today",
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        value_fn=lambda state: state.unassigned_today(),
+        attributes_fn=_unassigned_attributes,
     ),
 )
 

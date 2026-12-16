@@ -31,6 +31,12 @@ KEEP_SAMPLES = 256
 KEEP_SERIES = 64
 # Data that arrives this long after the visit still counts for it.
 LATE_WEIGHT_MS = 60_000
+# A cat on the scale this long without PET_POTTY_EVENT is a visit the device
+# gave to no pet. Shorter ones were a paw or the drum (seen: 1-3 s).
+MIN_UNASSIGNED_S = 5
+# PET_POTTY_EVENT belongs to a presence window if its start is this close.
+# It comes up to 8 s before the scale reports the cat gone.
+POTTY_MATCH_MS = 5000
 
 URINATION = "urination"
 DEFECATION = "defecation"
@@ -107,6 +113,43 @@ class PetVisits:
     def kinds(self) -> set[str]:
         """Urination and/or defecation in the last visit."""
         return {kind for f in self.last_findings if (kind := kind_of(f))}
+
+
+@dataclass(slots=True)
+class UnassignedVisits:
+    """Visits the device gave to no pet: no PET_POTTY_EVENT followed them.
+
+    The device sends no event for these (seen: a 9 s visit whose cat the
+    camera did match). They are found from `weightPottyPetState`: a cat on
+    the scale for at least MIN_UNASSIGNED_S while the device was idle.
+    """
+
+    last_start: int | None = None  # ms since epoch
+    last_duration: int | None = None  # seconds
+    day: str | None = None  # local day of the count, YYYY-MM-DD
+    count: int = 0
+
+    def as_dict(self) -> dict[str, Any]:
+        """Serialize for storage."""
+        return {
+            "last_start": self.last_start,
+            "last_duration": self.last_duration,
+            "day": self.day,
+            "count": self.count,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Any) -> UnassignedVisits:
+        """Restore from storage; empty if it is not usable."""
+        visits = cls()
+        if not isinstance(data, dict):
+            return visits
+        for name in ("last_start", "last_duration", "count"):
+            if _int(data.get(name)):
+                setattr(visits, name, data[name])
+        if isinstance(day := data.get("day"), str):
+            visits.day = day
+        return visits
 
 
 def _int(value: Any) -> bool:

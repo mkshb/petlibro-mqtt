@@ -158,7 +158,10 @@ class _Recording:
     thumbnail: bytes | None = None
     thumbnail_final: bool = False
     detections: set[str] = field(default_factory=set)
+    # The device's verdict (PET_POTTY_EVENT); the camera's matches during the
+    # visit apart from it: the device may give the visit to no pet.
     pet_ids: set[int] = field(default_factory=set)
+    camera_pet_ids: set[int] = field(default_factory=set)
     # Grams: the scale's values during the clip (net of the tare), else the
     # AI's weight of what it saw.
     weight_ai: float | None = None
@@ -546,6 +549,10 @@ class Recorder:
                 {"id": pet_id, "name": pets.get(pet_id, str(pet_id))}
                 for pet_id in sorted(recording.pet_ids)
             ],
+            "camera_pets": [
+                {"id": pet_id, "name": pets.get(pet_id, str(pet_id))}
+                for pet_id in sorted(recording.camera_pet_ids)
+            ],
             "weight": _grams(recording),
             "waste": self._waste(recording.visit_start, recording.visit_end),
         }
@@ -687,7 +694,7 @@ class Recorder:
                 if isinstance(kind := result.get("type"), str) and kind:
                     recording.detections.add(kind)
                 if _pet_id(pet_id := result.get("petId")):
-                    recording.pet_ids.add(pet_id)
+                    recording.camera_pet_ids.add(pet_id)
                 weight = _number(result.get("obsWeight"))
                 if weight and weight > (recording.weight_ai or 0):
                     recording.weight_ai = weight

@@ -215,8 +215,12 @@ own recognition, sent when the cat left); the rest is tied to the visit by
 time (`protocol/visits.py`): the weight is the median of the scale's values
 during the visit (the AI's `obsWeight` only as a fallback), findings are the
 AI's result types, the grams left the tare after minus before. Data that
-arrives up to 60 s after the event still counts. Kept in the device entry's
-saved state; "today" is Home Assistant's local day and starts again at
+arrives up to 60 s after the event still counts. The camera's matches
+(`petId` in `AI_DETECTION_EVENTS`) are not a verdict: a recording keeps them
+apart as `camera_pets`. A cat on the scale for 5 s or more while the device
+is idle, without `PET_POTTY_EVENT`, is an unassigned visit (Luma sensor
+*Unassigned visits today*); an event that still comes takes it back. Kept in
+the device entry's saved state; "today" is Home Assistant's local day and starts again at
 midnight.
 
 ## Optional Petlibro account

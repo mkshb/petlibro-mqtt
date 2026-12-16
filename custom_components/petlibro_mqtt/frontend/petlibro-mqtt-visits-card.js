@@ -20,6 +20,7 @@ const VISITS_TEXT = {
     cat: "Cat", urination: "Urine", defecation: "Stool", softStool: "Soft stool", wateryStool: "Watery stool",
     bloodyUrine: "Blood in urine", bloodyStool: "Blood in stool", worms: "Worms",
     before: "Before", after: "After", waste: "{n} g left", wasteHint: "Tare after minus before the visit (experimental)", unknownDevice: "Device",
+    guess: "{n}?", guessHint: "The camera saw {n}, but the device gave the visit to no pet. It is not counted for {n}.",
     cfgDevice: "Device (empty: all)", cfgTitle: "Title (optional)",
   },
   de: {
@@ -32,6 +33,7 @@ const VISITS_TEXT = {
     cat: "Katze", urination: "Urin", defecation: "Kot", softStool: "Weicher Kot", wateryStool: "Wässriger Kot",
     bloodyUrine: "Blut im Urin", bloodyStool: "Blut im Kot", worms: "Würmer",
     before: "Vorher", after: "Nachher", waste: "{n} g hinterlassen", wasteHint: "Tara nach minus vor dem Besuch (experimentell)", unknownDevice: "Gerät",
+    guess: "{n}?", guessHint: "Die Kamera hat {n} gesehen, das Gerät hat den Besuch aber keinem Haustier zugeordnet. Er zählt nicht für {n}.",
     cfgDevice: "Gerät (leer: alle)", cfgTitle: "Titel (optional)",
   },
 };
@@ -174,7 +176,7 @@ class PetlibroMqttVisitsCard extends HTMLElement {
   }
   _detections(item) {
     const seen = new Map();
-    const named = this._pets(item).length > 0;
+    const named = this._pets(item).length > 0 || this._guesses(item).length > 0;
     for (const raw of item.detections || []) {
       const [key, icon] = detectionInfo(raw);
       // "Cat" says nothing more once the device named the cat.
@@ -184,6 +186,12 @@ class PetlibroMqttVisitsCard extends HTMLElement {
     return [...seen.values()];
   }
   _pets(item) { return (item.pets || []).map((p) => p?.name).filter(Boolean); }
+  // The camera's matches when the device gave the visit to no pet: a guess.
+  _guesses(item) {
+    if (this._pets(item).length) return [];
+    return (item.camera_pets || []).map((p) => p?.name).filter(Boolean);
+  }
+  _guessHint(names) { return this._t.guessHint.replaceAll("{n}", names.join(", ")); }
 
   // ── filtering ──────────────────────────────────────────────
   _filtered() {
@@ -278,11 +286,13 @@ class PetlibroMqttVisitsCard extends HTMLElement {
       if (item.trigger === "manual") marks.push(`<ha-icon icon="mdi:gesture-tap" title="${vEsc(t.manual)}"></ha-icon>`);
       if (item.trigger === "interrupted") marks.push(`<ha-icon icon="mdi:alert-outline" title="${vEsc(t.interrupted)}"></ha-icon>`);
       const pets = this._pets(item);
+      const guesses = this._guesses(item);
       html += `
         <button class="tile" data-open="${vEsc(item.id)}" aria-label="${vEsc(`${this._dayLabel(item.day)} ${this._time(item)}`)}">
           ${item.thumbnail ? `<img loading="lazy" alt="" src="${vEsc(item.thumbnail)}">` : `<ha-icon class="nothumb" icon="mdi:filmstrip"></ha-icon>`}
           ${marks.length ? `<span class="marks">${marks.join("")}</span>` : ""}
           ${pets.length ? `<span class="pet">${vEsc(pets.join(", "))}</span>` : ""}
+          ${guesses.length ? `<span class="pet guess" title="${vEsc(this._guessHint(guesses))}">${vEsc(this._t.guess.replace("{n}", guesses.join(", ")))}</span>` : ""}
           <span class="meta"><span class="where">${vEsc(this._time(item))}${multi ? ` · ${vEsc(item.device || "")}` : ""}</span><span>${vEsc(this._duration(item.duration))}</span></span>
         </button>`;
     }
@@ -302,6 +312,7 @@ class PetlibroMqttVisitsCard extends HTMLElement {
     const tags = [
       ...this._detections(item).map((d) => `<span class="tag"><ha-icon icon="${d.icon}"></ha-icon>${vEsc(d.label)}</span>`),
       ...this._pets(item).map((p) => `<span class="tag"><ha-icon icon="mdi:cat"></ha-icon>${vEsc(p)}</span>`),
+      ...this._guesses(item).map((p) => `<span class="tag guess" title="${vEsc(this._guessHint([p]))}"><ha-icon icon="mdi:cat"></ha-icon>${vEsc(t.guess.replace("{n}", p))}</span>`),
     ];
     if (typeof item.weight === "number") {
       const weight = item.weight >= 1000
@@ -419,6 +430,7 @@ const VISITS_STYLE = `
     background: rgba(0, 0, 0, 0.55); --mdc-icon-size: 16px; }
   .pet { position: absolute; right: 6px; top: 6px; z-index: 1; padding: 2px 8px; border-radius: 8px; font-size: 0.75em;
     background: rgba(0, 0, 0, 0.55); max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .guess { opacity: 0.75; font-style: italic; }
   .more { align-self: center; padding: 8px 16px; border-radius: 18px; border: 1px solid var(--primary-color); color: var(--primary-color);
     font-weight: 500; }
   .player { display: flex; flex-direction: column; gap: 10px; }

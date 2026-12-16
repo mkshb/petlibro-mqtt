@@ -88,6 +88,7 @@ def clip_json(
         "lead_in": meta.get("lead_in"),
         "detections": meta.get("detections") or [],
         "pets": meta.get("pets") or [],
+        "camera_pets": meta.get("camera_pets") or [],
         "weight": meta.get("weight"),
         "waste": meta.get("waste"),
         "size": clip.size,

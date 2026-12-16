@@ -105,6 +105,9 @@
       "pets": {
         "name": "Pets"
       },
+      "unassigned_visits_today": {
+        "name": "Unassigned visits today"
+      },
       "pet_last_visit": {
         "name": "Last visit ({device})"
       },

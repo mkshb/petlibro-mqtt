@@ -7,6 +7,7 @@ from custom_components.petlibro_mqtt.protocol.visits import (
     DEFECATION,
     URINATION,
     PetVisits,
+    UnassignedVisits,
     WeightLog,
     kind_of,
     potty_event,
@@ -212,3 +213,93 @@ def test_findings_and_waste_of_a_visit() -> None:
     assert (visits.urinations, visits.defecations) == (1, 1)
     restored = DeviceState.from_dict(json.loads(json.dumps(state.as_dict())))
     assert restored.visits == state.visits
+
+
+def _presence(state: DeviceState, present: bool, ts: int, msg_id: str) -> None:
+    state.apply(
+        _message(
+            {"cmd": "ATTR_PUSH_EVENT", "weightPottyPetState": present, "ts": ts},
+            msg_id,
+        )
+    )
+
+
+def _potty(state: DeviceState, start: int, duration: int, msg_id: str) -> None:
+    state.apply(
+        _message(
+            {
+                "cmd": "PET_POTTY_EVENT",
+                "startTime": start,
+                "duration": duration,
+                "petId": 7,
+                "ts": start + duration * 1000,
+            },
+            msg_id,
+        )
+    )
+
+
+def _idle_state() -> DeviceState:
+    state = DeviceState(attributes={"deviceExecState": "NORMAL"})
+    state.day_of = lambda ms: "D1" if ms < START + 3_600_000 else "D2"
+    state.wall_clock = lambda: START / 1000
+    return state
+
+
+def test_visit_without_potty_event_is_unassigned() -> None:
+    # 2026-12-16: 9 s on the scale, the camera matched the cat, the device
+    # sent no PET_POTTY_EVENT (the app shows "Pet activity").
+    state = _idle_state()
+    _presence(state, True, START, "p1")
+    _presence(state, False, START + 9000, "p2")
+    assert state.unassigned == UnassignedVisits(
+        last_start=START, last_duration=9, day="D1", count=1
+    )
+    assert state.unassigned_today() == 1
+    assert state.visits == {}
+    # Restored after a restart.
+    restored = DeviceState.from_dict(state.as_dict())
+    assert restored.unassigned == state.unassigned
+    # Another day: 0 until the next one.
+    state.wall_clock = lambda: (START + 7_200_000) / 1000
+    assert state.unassigned_today() == 0
+
+
+def test_visit_with_potty_event_is_not_unassigned() -> None:
+    state = _idle_state()
+    _presence(state, True, START, "p1")
+    # The event comes up to 8 s before the scale reports the cat gone.
+    _potty(state, START + 1000, 11, "e1")
+    _presence(state, False, START + 31_000, "p2")
+    assert state.unassigned.count == 0
+    assert state.visits_today(7) == 1
+
+
+def test_late_potty_event_takes_an_unassigned_visit_back() -> None:
+    state = _idle_state()
+    _presence(state, True, START - 60_000, "p0")
+    _presence(state, False, START - 50_000, "p1")
+    assert state.unassigned.count == 1
+    _presence(state, True, START, "p2")
+    _presence(state, False, START + 25_000, "p3")
+    assert state.unassigned.count == 2
+    _potty(state, START + 500, 24, "e1")
+    assert state.unassigned == UnassignedVisits(
+        last_start=START - 60_000, last_duration=10, day="D1", count=1
+    )
+    assert state.visits_today(7) == 1
+
+
+def test_short_presence_or_working_device_is_no_visit() -> None:
+    state = _idle_state()
+    # A paw for 3 s.
+    _presence(state, True, START, "p1")
+    _presence(state, False, START + 3000, "p2")
+    # The drum on its way home after a clean.
+    state.attributes["deviceExecState"] = "ENDING"
+    _presence(state, True, START + 10_000, "p3")
+    state.attributes["deviceExecState"] = "NORMAL"
+    _presence(state, False, START + 20_000, "p4")
+    # Off without on (after a restart): nothing to measure.
+    _presence(state, False, START + 30_000, "p5")
+    assert state.unassigned.count == 0

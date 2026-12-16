@@ -33,7 +33,8 @@ use the same protocol and can be added (see [Contributing](#contributing)).
   visits card. No cloud, no subscription.
 - **Pets**: pets bound to the device in the app become their own devices,
   with visits today, last visit, its duration and the weight, from the
-  device's own recognition.
+  device's own recognition. Visits the device gives to no cat are counted
+  apart.
 - **Cloud relay (optional)**: keeps the app, notifications and cloud features
   working while the device talks only to your broker.
 - Several devices, also of the same model. Repair issues when a device goes
@@ -117,7 +118,8 @@ records a video of every visit, straight from the camera on your network:
   before it, when there was enough lead-in), a portrait of the cat (cut out
   where the device's AI saw it) and a small JSON file (start,
   duration, cat, weight, detections such as urine or soft stool, and the
-  grams left).
+  grams left). The cat is the one the device gave the visit to; a cat only
+  the camera matched is kept apart (`camera_pets`).
 - **Folder**: empty means `petlibro` in Home Assistant's media folder
   (`/media/petlibro` on Home Assistant OS). For a NAS, add it under
   Settings → System → Storage → *Add network storage* (it is mounted below
@@ -184,7 +186,8 @@ picture, last visit, today's visits, urinations and defecations, weight
 (with a trend arrow against the last 7 days) and grams left at the last
 visit, visits per day over the last 7 days and the weight over 30
 days (from Home Assistant's long-term statistics, so they fill over time),
-and the last recorded visit to play.
+and the last recorded visit to play. It counts only the visits the device
+gave to this pet, as the app does.
 
 The picture: an entity of your choice (for example the avatar `image.…`
 of the PETLIBRO cloud integration), else a picture from *Media* (pick or
@@ -220,7 +223,8 @@ devices (or the one chosen under *Device*) as thumbnails by day, with filters
 by day, detection and cat (and by device with more than one). Tap a visit
 to play it in the card, with the cat, weight, findings, grams left and the
 pictures of the drum before and after; newer/older, download, and delete
-(administrators only).
+(administrators only). A visit the device gave to no cat shows the cat the
+camera matched as a guess, e.g. *Mia?* (in italics, not in the cat filter).
 
 ```yaml
 type: custom:petlibro-mqtt-visits-card
@@ -244,6 +248,12 @@ features. Over all devices: *Last visit*, *Visits today*, *Urinations
 today* and *Defecations today*. Recorded videos are named after the cat
 too. Confirmed with a stuffed toy so far, not yet with real cats.
 
+Visits the device gives to no pet (the app shows them as *Pet activity*)
+do not count for any cat. The Luma's *Unassigned visits today* counts them:
+a cat on the scale for at least 5 seconds while the Luma was idle, with no
+verdict from the device. If the camera matched a cat in such a visit, the
+visits card shows it as a guess, e.g. *Mia?*.
+
 ## Known limitations
 
 - **Real cat visits are not confirmed yet.** Visits were tested with a
@@ -253,6 +263,11 @@ too. Confirmed with a stuffed toy so far, not yet with real cats.
   checked before 0.1.0.
 - *Left at last visit* (grams) is experimental: the scale's tare drifts by a
   few grams.
+- The device names no cat for some visits, for example one of 9 seconds,
+  even when its camera matched the cat; the app lists them as *Pet
+  activity*. Nothing about them comes over MQTT, so *Unassigned visits
+  today* is the integration's own reckoning: a cat on the scale for at
+  least 5 seconds while the Luma was idle, without the device's verdict.
 - Tested with one Luma on firmware 1.0.21 and Home Assistant Container. Not
   yet tested on Home Assistant OS or with several Lumas at once.
 - The network guide was checked on UniFi only. The other router recipes
