@@ -386,6 +386,18 @@ npm test        # the built cards in jsdom
 Commit the built files with the source: CI rebuilds them and fails if they
 differ.
 
+Releasing: set the version in `manifest.json`, tag `vX.Y.Z` (or
+`vX.Y.ZbN`) on `main` and publish a GitHub release. The `Release` workflow
+builds `petlibro_mqtt.zip` from the tag (with the tag's version in its
+manifest), checks that only the integration is in it and attaches it; HACS
+installs from that zip. Betas are published as normal releases, not as
+pre-releases, as long as there is no stable release: with only pre-releases
+HACS would install the latest commit for users without "Show beta
+versions". CI uploads a coverage report (statements and branches) as an
+artifact and also runs the tests against the newest Home Assistant the test
+package supports (not blocking); Dependabot keeps the GitHub actions and
+the card build tools current.
+
 | Path | Content |
 |---|---|
 | `custom_components/petlibro_mqtt/` | the integration (`protocol/` and `kalay/` have no Home Assistant imports); `frontend/` holds the built cards |

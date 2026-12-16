@@ -21,6 +21,26 @@ jobs:
           ruff format --check .
       - name: Mypy (strict for the migrated modules, see pyproject.toml)
         run: mypy
+      - name: Pytest with statement and branch coverage
+        run: pytest -q --cov=custom_components/petlibro_mqtt --cov-branch --cov-report=term --cov-report=xml
+      - name: Coverage report
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage
+          path: coverage.xml
+
+  # The newest Home Assistant the test package supports: warns early when a
+  # new release breaks something. Not blocking (pinned above is the minimum).
+  tests-latest-ha:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - name: Install the newest test package
+        run: pip install --upgrade pytest-homeassistant-custom-component PyTurboJPEG av numpy
       - name: Pytest
         run: pytest -q
 

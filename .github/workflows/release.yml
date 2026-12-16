@@ -47,5 +47,13 @@ jobs:
           cd custom_components/petlibro_mqtt
           zip -r -X "${GITHUB_WORKSPACE}/petlibro_mqtt.zip" . -x '*__pycache__*' '*.pyc'
           unzip -l "${GITHUB_WORKSPACE}/petlibro_mqtt.zip" | tail -1
+      - name: Only the integration in the zip
+        # No test data, captures, caches or private files.
+        run: |
+          if unzip -Z1 petlibro_mqtt.zip | grep -E '\.(jsonl|log|pyc)$|__pycache__|(^|/)\.|creds|-pass'; then
+            echo "::error::unexpected files in the zip"
+            exit 1
+          fi
+          unzip -Z1 petlibro_mqtt.zip | grep -qx manifest.json
       - name: Attach it to the release
         run: gh release upload "${TAG}" petlibro_mqtt.zip --clobber
