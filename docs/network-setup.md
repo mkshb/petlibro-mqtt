@@ -11,9 +11,11 @@ https://github.com/user-attachments/assets/e8e56f83-89ca-4153-a046-c6c59aaee765
 
 ## What has to happen
 
-1. The device connects to `mqtt.us.petlibro.com`. It tries **TLS on port
-   8883** first and **falls back to plain MQTT on port 1883** if 8883 does not
-   answer.
+1. The device connects to `mqtt.us.petlibro.com`. The Luma tries **TLS on
+   port 8883** first and **falls back to plain MQTT on port 1883** if 8883
+   does not answer. The Dockstream 2 Cordless fountain uses plain MQTT on
+   1883 right away; blocking 8883 does no harm there and keeps a later
+   firmware on 1883 should it ever try TLS.
 2. So the router must:
    - **block TCP port 8883** from the device (reject is best: the device then
      falls back at once), and

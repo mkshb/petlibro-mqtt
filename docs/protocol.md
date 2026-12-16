@@ -6,6 +6,9 @@ to the cloud, and every message was recorded. A sanitized copy of that capture
 is in `tests/fixtures/luma_capture.jsonl`. One example of each message type is
 in `docs/examples/`.
 
+The Dockstream 2 Cordless fountain (PLWF116) is described in
+[protocol-fountain.md](protocol-fountain.md).
+
 ## Transport
 
 - Cloud broker: `mqtt.us.petlibro.com` (EMQX behind AWS Global Accelerator,

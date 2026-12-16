@@ -19,10 +19,18 @@ a second, commands work without the cloud, and the camera picture comes
 straight from the device on your network. If you like, a built-in relay keeps
 the PETLIBRO app working at the same time.
 
-Supported device: **PETLIBRO Luma smart litter box (PLLB001)**. Other models
-use the same protocol and can be added (see [Contributing](#contributing)).
+Supported devices:
+
+- **PETLIBRO Luma smart litter box (PLLB001)**
+- **PETLIBRO Dockstream 2 Cordless fountain (PLWF116)**, early: see
+  [Known limitations](#known-limitations)
+
+Other models use the same protocol and can be added (see
+[Contributing](#contributing)).
 
 ## Features
+
+For the Luma:
 
 - **State**: activity (idle, cleaning, emptying, …), cat inside / nearby,
   door, waste bin full or missing, low litter, faults, last cleaning, filter
@@ -47,6 +55,17 @@ use the same protocol and can be added (see [Contributing](#contributing)).
   with visits today, last visit, its duration and the weight, from the
   device's own recognition. Visits the device gives to no cat are counted
   apart.
+
+For the Dockstream 2 Cordless:
+
+- **State**: weight on the scale, water container removed, battery level and
+  state, power supply (dock or battery), when the radar last saw a pet,
+  filter replacement, Wi-Fi signal.
+- **Settings**: pump on/off, pump mode (continuous or pet-sensing flow),
+  light, light hours and window, filter reminder light.
+
+For all devices:
+
 - **Cloud relay (optional)**: keeps the app, notifications and cloud features
   working while the device talks only to your broker.
 - Several devices, also of the same model. Repair issues when a device goes
@@ -372,6 +391,12 @@ actions:
   least 5 seconds while the Luma was idle, without the device's verdict.
 - Tested with one Luma on firmware 1.0.21 and Home Assistant Container. Not
   yet tested on Home Assistant OS or with several Lumas at once.
+- The Dockstream 2 Cordless was tested on one fountain on firmware 0.3.29
+  and 0.3.62, with captures of the app; the integration itself has not run
+  against the fountain yet. No drink counting yet: the fountain sends no
+  drink event, only its scale and radar. On battery it reports the scale
+  only after the radar saw something. Scale calibration, filter reset and
+  the low-water threshold are left to the app for now.
 - The network guide was checked on UniFi only. The other router recipes
   follow the vendors' documentation.
 
