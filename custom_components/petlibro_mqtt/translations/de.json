@@ -42,10 +42,19 @@
       "capture_done": {
         "title": "Login mitgeschnitten",
         "description": "Gerät {serial} ({model}) hat sich angemeldet mit:\n\n- Benutzername: `{username}`\n- Passwort: `{password}`\n\nTrage diesen Login in deinem MQTT-Broker ein (Mosquitto-Add-on: Konfiguration → Logins) und stelle die Umleitung im Router wieder auf den Broker. Das Gerät verbindet sich meist von selbst neu, sonst schalte es aus und wieder ein.\n\nBeim Absenden wird der Login beim Gerät für die Cloud-Brücke gespeichert (in den Optionen des Geräts)."
+      },
+      "reauth_confirm": {
+        "title": "Cloud lehnt den Gerätelogin ab",
+        "description": "Die PETLIBRO-Cloud hat den Login von {name} abgelehnt, den die Cloud-Brücke nutzt. Gib Benutzername und Passwort des Geräts ein (du kannst sie erneut mitschneiden, siehe Netzwerk-Anleitung).",
+        "data": {
+          "device_username": "Benutzername des Geräts",
+          "device_password": "Passwort des Geräts"
+        }
       }
     },
     "error": {
-      "invalid_serial": "Die Seriennummer darf nur Buchstaben und Ziffern enthalten (8 bis 40 Zeichen)."
+      "invalid_serial": "Die Seriennummer darf nur Buchstaben und Ziffern enthalten (8 bis 40 Zeichen).",
+      "credentials_required": "Die Brücke braucht Benutzername und Passwort des Geräts."
     },
     "abort": {
       "already_configured": "Dieses Gerät ist bereits eingerichtet.",
@@ -54,7 +63,8 @@
       "not_supported": "Dieses PETLIBRO-Modell wird noch nicht unterstützt.",
       "capture_timeout": "Innerhalb von 10 Minuten hat sich kein Gerät angemeldet. Prüfe die Umleitung und schalte das Gerät aus und wieder ein.",
       "capture_port_error": "Home Assistant kann nicht auf Port {port} lauschen. Wähle einen anderen Port.",
-      "login_saved": "Der Login wurde beim vorhandenen Gerät gespeichert."
+      "login_saved": "Der Login wurde beim vorhandenen Gerät gespeichert.",
+      "reauth_successful": "Der Login wurde gespeichert, das Gerät wird neu geladen."
     },
     "progress": {
       "capture": "Warte auf das Gerät an {ip}, Port {port}. Stelle die Umleitung dorthin. Das Gerät verbindet sich meist innerhalb einer Minute neu, sonst schalte es aus und wieder ein."
@@ -457,7 +467,8 @@
     },
     "error": {
       "credentials_required": "Die Brücke braucht Benutzername und Passwort des Geräts.",
-      "folder_not_allowed": "Der Ordner muss ein absoluter Pfad sein, in den Home Assistant schreiben darf (ein Medienordner oder einer aus allowlist_external_dirs)."
+      "folder_not_allowed": "Der Ordner muss ein absoluter Pfad sein, in den Home Assistant schreiben darf (ein Medienordner oder einer aus allowlist_external_dirs).",
+      "folder_not_writable": "In den Aufnahmeordner kann nicht geschrieben werden. Ist der Netzwerkspeicher eingehängt und beschreibbar?"
     }
   },
   "issues": {

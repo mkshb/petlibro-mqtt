@@ -513,3 +513,18 @@ async def test_nothing_from_the_cloud_after_unload(
     await hass.async_block_till_done()
     assert mqtt_mock.async_publish.call_count == 0
     assert not ir.async_get(hass).issues
+
+
+async def test_refused_login_starts_reauth(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, relay_entry: MockConfigEntry
+) -> None:
+    connection = await _setup(hass, relay_entry)
+    await hass.async_add_executor_job(connection.set_status, CloudStatus.AUTH_FAILED)
+    await hass.async_block_till_done()
+    flows = [
+        flow
+        for flow in hass.config_entries.flow.async_progress()
+        if flow["context"].get("source") == "reauth"
+    ]
+    assert len(flows) == 1
+    assert flows[0]["context"]["entry_id"] == relay_entry.entry_id

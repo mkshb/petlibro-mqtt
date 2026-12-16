@@ -42,10 +42,19 @@
       "capture_done": {
         "title": "Login captured",
         "description": "Device {serial} ({model}) logged in with:\n\n- user name: `{username}`\n- password: `{password}`\n\nAdd this login to your MQTT broker (Mosquitto add-on: Configuration → Logins), then point the router's redirect back at the broker. The device usually connects again by itself; if not, switch it off and on.\n\nWhen you submit, the login is saved with the device for the cloud relay (in the device's options)."
+      },
+      "reauth_confirm": {
+        "title": "Device login refused by the cloud",
+        "description": "The PETLIBRO cloud refused the login of {name} that the cloud relay uses. Enter the device's user name and password (you can capture them again, see the network guide).",
+        "data": {
+          "device_username": "Device user name",
+          "device_password": "Device password"
+        }
       }
     },
     "error": {
-      "invalid_serial": "The serial number may only contain letters and digits (8 to 40 characters)."
+      "invalid_serial": "The serial number may only contain letters and digits (8 to 40 characters).",
+      "credentials_required": "The relay needs the device user name and password."
     },
     "abort": {
       "already_configured": "This device is already set up.",
@@ -54,7 +63,8 @@
       "not_supported": "This PETLIBRO model is not supported yet.",
       "capture_timeout": "No device logged in within 10 minutes. Check the redirect and switch the device off and on.",
       "capture_port_error": "Home Assistant cannot listen on port {port}. Choose another port.",
-      "login_saved": "The login was saved with the existing device."
+      "login_saved": "The login was saved with the existing device.",
+      "reauth_successful": "The login was saved; the device is loaded again."
     },
     "progress": {
       "capture": "Waiting for the device on {ip}, port {port}. Point the redirect there. The device usually connects again within a minute; if not, switch it off and on."
@@ -457,7 +467,8 @@
     },
     "error": {
       "credentials_required": "The relay needs the device user name and password.",
-      "folder_not_allowed": "The folder must be an absolute path that Home Assistant may write to (a media folder or one in allowlist_external_dirs)."
+      "folder_not_allowed": "The folder must be an absolute path that Home Assistant may write to (a media folder or one in allowlist_external_dirs).",
+      "folder_not_writable": "The recording folder cannot be written. Is the network storage mounted and writable?"
     }
   },
   "issues": {

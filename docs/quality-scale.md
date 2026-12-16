@@ -43,7 +43,7 @@ Legend: ✅ met · 🟡 partly met · ❌ not met · ➖ not applicable
 | integration-owner | ✅ | `codeowners` in the manifest. |
 | log-when-unavailable | ✅ | Info log when the device goes offline and when the broker connection drops; debug when it is back. |
 | parallel-updates | ✅ | Set per platform (`0` for read-only platforms and buttons, `1` for settings). |
-| reauthentication-flow | ❌ | A refused cloud login raises a repair issue; new device credentials are entered in the options, not in a reauth flow. |
+| reauthentication-flow | ✅ | A refused cloud login starts a reauth flow (and raises a repair issue). |
 | test-coverage | ✅ | Over 90 % statement coverage (see CI artifact). |
 
 ## Gold
@@ -82,9 +82,8 @@ Legend: ✅ met · 🟡 partly met · ❌ not met · ➖ not applicable
 
 ## Open measures
 
-1. Reauthentication flow for a refused cloud login.
-2. `icons.json` for the entities without a device class.
-3. Disable rarely needed diagnostic entities by default (only affects new
+1. `icons.json` for the entities without a device class.
+2. Disable rarely needed diagnostic entities by default (only affects new
    installations; existing entities keep their state).
-4. Strict typing with mypy, module by module, starting with `protocol/`.
-5. Automation examples in the README.
+3. Strict typing with mypy, module by module, starting with `protocol/`.
+4. Automation examples in the README.

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Improved
+
+- When the PETLIBRO cloud refuses the device login the relay uses, Home
+  Assistant now asks for the new login (reauthentication) besides the
+  repair notice.
+- The options check that the recording folder can be written (a network
+  share that is not mounted or read-only is refused right away).
+
 ### Security
 
 - The recordings list and the video and picture files are only given to

@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Mapping
+from pathlib import Path
 import re
 from typing import Any
+import uuid
 
 import voluptuous as vol
 
@@ -263,6 +266,44 @@ class PetlibroMqttConfigFlow(ConfigFlow, domain=DOMAIN):
             description_placeholders={"port": str(self._capture_port)},
         )
 
+    async def async_step_reauth(
+        self, entry_data: Mapping[str, Any]
+    ) -> ConfigFlowResult:
+        """The cloud refused the device login the relay uses."""
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Ask for the device's login again; save it in the options."""
+        entry = self._get_reauth_entry()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            user_input = _strip(user_input)
+            if user_input.get(CONF_DEVICE_USERNAME) and user_input.get(
+                CONF_DEVICE_PASSWORD
+            ):
+                return self.async_update_reload_and_abort(
+                    entry, options={**entry.options, **user_input}
+                )
+            errors["base"] = "credentials_required"
+        return self.async_show_form(
+            step_id="reauth_confirm",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(
+                        CONF_DEVICE_USERNAME,
+                        default=entry.options.get(CONF_DEVICE_USERNAME, ""),
+                    ): str,
+                    vol.Required(CONF_DEVICE_PASSWORD): TextSelector(
+                        TextSelectorConfig(type=TextSelectorType.PASSWORD)
+                    ),
+                }
+            ),
+            description_placeholders={"name": entry.title},
+            errors=errors,
+        )
+
     async def async_step_capture_done(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
@@ -332,6 +373,23 @@ class PetlibroMqttConfigFlow(ConfigFlow, domain=DOMAIN):
         )
 
 
+def _writable(folder: str) -> bool:
+    """True if the folder exists or can be made, and takes a file (executor).
+
+    A network share that is not mounted, or one mounted read-only, fails
+    here instead of at the first visit.
+    """
+    path = Path(folder)
+    probe = path / f".petlibro_mqtt_write_test_{uuid.uuid4().hex}"
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+        probe.write_bytes(b"")
+        probe.unlink()
+    except OSError:
+        return False
+    return True
+
+
 class PetlibroOptionsFlow(OptionsFlowWithReload):
     """Cloud relay, device credentials, camera address, recording."""
 
@@ -352,6 +410,10 @@ class PetlibroOptionsFlow(OptionsFlowWithReload):
                 folder.startswith("/") and self.hass.config.is_allowed_path(folder)
             ):
                 errors["base"] = "folder_not_allowed"
+            elif folder and not await self.hass.async_add_executor_job(
+                _writable, folder
+            ):
+                errors["base"] = "folder_not_writable"
             else:
                 return self.async_create_entry(data=user_input)
         fields: dict[Any, Any] = {

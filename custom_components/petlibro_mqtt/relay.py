@@ -334,6 +334,9 @@ class CloudRelay:
                 )
             elif status is CloudStatus.CONNECTED:
                 ir.async_delete_issue(self.hass, DOMAIN, self._issue_id(issue_id))
+        if status is CloudStatus.AUTH_FAILED:
+            # Home Assistant's own way to ask for the new login.
+            self._entry.async_start_reauth(self.hass)
         self._on_change()
 
     @callback

@@ -236,12 +236,68 @@ async def test_options_recording(
     )
     assert result["errors"] == {"base": "folder_not_allowed"}
     recording[CONF_RECORDING_FOLDER] = " /media/nas/cats "
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"],
-        {CONF_CLOUD_RELAY: False, CONF_RECORDING: recording, CONF_ADVANCED: {}},
-    )
+    # The NAS is not mounted: refused before the first visit fails.
+    with patch(
+        "custom_components.petlibro_mqtt.config_flow._writable", return_value=False
+    ):
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"],
+            {CONF_CLOUD_RELAY: False, CONF_RECORDING: recording, CONF_ADVANCED: {}},
+        )
+    assert result["errors"] == {"base": "folder_not_writable"}
+    with patch(
+        "custom_components.petlibro_mqtt.config_flow._writable", return_value=True
+    ):
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"],
+            {CONF_CLOUD_RELAY: False, CONF_RECORDING: recording, CONF_ADVANCED: {}},
+        )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert config_entry.options[CONF_RECORDING] == {
         **recording,
         CONF_RECORDING_FOLDER: "/media/nas/cats",
     }
+
+
+def test_writable_folder(tmp_path) -> None:
+    from custom_components.petlibro_mqtt.config_flow import _writable  # noqa: PLC0415
+
+    assert _writable(str(tmp_path / "new" / "folder"))
+    assert list((tmp_path / "new" / "folder").iterdir()) == []
+    blocked = tmp_path / "file"
+    blocked.write_text("not a folder")
+    assert not _writable(str(blocked / "sub"))
+
+
+async def test_reauth_saves_the_new_login(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient
+) -> None:
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Luma BEEF",
+        unique_id=SERIAL,
+        data={CONF_MODEL: MODEL, CONF_SERIAL: SERIAL},
+        options={
+            CONF_CLOUD_RELAY: True,
+            CONF_DEVICE_USERNAME: "old-user",
+            CONF_DEVICE_PASSWORD: "old-pass",
+        },
+    )
+    entry.add_to_hass(hass)
+    result = await entry.start_reauth_flow(hass)
+    assert result["step_id"] == "reauth_confirm"
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {CONF_DEVICE_USERNAME: "new-user", CONF_DEVICE_PASSWORD: " "},
+    )
+    assert result["errors"] == {"base": "credentials_required"}
+    with patch("custom_components.petlibro_mqtt.async_setup_entry", return_value=True):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            {CONF_DEVICE_USERNAME: "new-user", CONF_DEVICE_PASSWORD: "new-pass"},
+        )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reauth_successful"
+    assert entry.options[CONF_DEVICE_USERNAME] == "new-user"
+    assert entry.options[CONF_DEVICE_PASSWORD] == "new-pass"
+    assert entry.options[CONF_CLOUD_RELAY] is True
