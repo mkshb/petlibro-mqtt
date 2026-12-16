@@ -220,6 +220,31 @@ def test_findings_and_waste_of_a_visit() -> None:
     assert restored.visits == state.visits
 
 
+def test_waste_outside_the_plausible_range_is_unknown() -> None:
+    """A toy that lay still was tared in: the tare jumped by 2.6 kg."""
+    log = WeightLog()
+
+    def series(first: int, tare: float) -> None:
+        log.add_scale(
+            {
+                "execTime": first,
+                "ts": first + 18_000,
+                "tareValue": tare,
+                "content": [{"weight": round(tare)}] * 15,
+            }
+        )
+
+    series(START - 40_000, 47.2)
+    series(START + 30_000, 2607.7)
+    assert log.waste(START, START + 8000) is None
+    # Taken out again: the tare drops by as much.
+    series(START + 100_000, 62.0)
+    assert log.waste(START + 60_000, START + 70_000) is None
+    # A few grams of noise below zero stay as they are.
+    series(START + 200_000, 55.0)
+    assert log.waste(START + 150_000, START + 160_000) == -7.0
+
+
 def _presence(state: DeviceState, present: bool, ts: int, msg_id: str) -> None:
     state.apply(
         _message(

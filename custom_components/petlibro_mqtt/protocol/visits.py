@@ -26,6 +26,11 @@ from typing import Any, TypeIs
 WEIGHT_SLACK_MS = 5000
 # Below this the drum is empty (or a paw on the edge).
 MIN_WEIGHT_G = 100.0
+# What a visit can leave in the drum. The tare moves by a few grams on its
+# own (seen: -13 to +6 g); far outside this range the device took something
+# else as its new empty drum (a toy that lay still was tared in at 2.6 kg).
+MIN_WASTE_G = -50.0
+MAX_WASTE_G = 500.0
 # Samples kept: the scale sends 15 values every ~18 s, the AI one every ~8 s
 # while a cat is inside.
 KEEP_SAMPLES = 256
@@ -293,13 +298,15 @@ class WeightLog:
 
         Before: the last empty series sent before the visit started. After:
         the first empty series that started after the visit ended (the drum
-        is cleaned only minutes later).
+        is cleaned only minutes later). None when unknown or not plausible
+        (outside MIN_WASTE_G..MAX_WASTE_G).
         """
         before = [s for s in self._series if s.empty and s.last <= start_ms]
         after = [s for s in self._series if s.empty and s.first >= end_ms]
         if not before or not after:
             return None
-        return round(after[0].tare - before[-1].tare, 1)
+        waste = round(after[0].tare - before[-1].tare, 1)
+        return waste if MIN_WASTE_G <= waste <= MAX_WASTE_G else None
 
 
 def potty_event(payload: dict[str, Any]) -> tuple[int, int, int] | None:

@@ -47,6 +47,10 @@
 
 ### Fixed
 
+- The grams a visit left are unknown instead of absurd when the device
+  takes something else as its new empty drum: a toy that lay still was
+  tared in, and the visit was shown with 2.56 kg. Values outside -50 to
+  500 g are no longer used.
 - Luma card: a failed action showed two messages, Home Assistant's in your
   language and the card's own in English. Only Home Assistant's is left. A
   refused command reads "The device refused LEVELING (code 2056)." instead
