@@ -156,6 +156,20 @@
       },
       "last_recording": {
         "name": "Letzte Aufnahme"
+      },
+      "water_weight": {
+        "name": "Gewicht auf der Waage"
+      },
+      "battery_state": {
+        "name": "Akkuzustand",
+        "state": {
+          "charged": "Geladen",
+          "charging": "Lädt",
+          "discharging": "Entlädt"
+        }
+      },
+      "last_presence": {
+        "name": "Zuletzt am Brunnen"
       }
     },
     "binary_sensor": {
@@ -205,6 +219,12 @@
       },
       "recording": {
         "name": "Aufnahme"
+      },
+      "water_container_removed": {
+        "name": "Wasserbehälter abgenommen"
+      },
+      "plugged_in": {
+        "name": "Stromversorgung"
       }
     },
     "button": {
@@ -275,6 +295,15 @@
       },
       "pet_detection": {
         "name": "Haustiererkennung"
+      },
+      "pump": {
+        "name": "Pumpe"
+      },
+      "light": {
+        "name": "Licht"
+      },
+      "filter_reminder": {
+        "name": "Filteranzeige"
       }
     },
     "select": {
@@ -345,6 +374,20 @@
           "all_day": "Ganztägig",
           "custom": "Benutzerdefiniert"
         }
+      },
+      "pump_mode": {
+        "name": "Pumpenmodus",
+        "state": {
+          "continuous": "Kontinuierlicher Fluss",
+          "pet_sensing": "Pet-Sensing-Flow"
+        }
+      },
+      "light_mode": {
+        "name": "Lichtzeiten",
+        "state": {
+          "always": "Immer",
+          "schedule": "Zeitplan"
+        }
       }
     },
     "number": {
@@ -376,6 +419,12 @@
       },
       "camera_end": {
         "name": "Kamera aktiv bis"
+      },
+      "light_start": {
+        "name": "Licht Beginn"
+      },
+      "light_end": {
+        "name": "Licht Ende"
       }
     },
     "camera": {

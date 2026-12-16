@@ -52,12 +52,15 @@ class PetlibroTime(PetlibroEntity, TimeEntity):
 
     async def async_set_value(self, value: time) -> None:
         """Send local and UTC time, as the app does."""
-        await self.coordinator.async_set(
-            time_fields(
-                value,
-                dt_util.get_default_time_zone(),
-                dt_util.now().date(),
-                self.entity_description.local_field,
-                self.entity_description.utc_field,
-            )
+        description = self.entity_description
+        tz = dt_util.get_default_time_zone()
+        day = dt_util.now().date()
+        fields = time_fields(
+            value, tz, day, description.local_field, description.utc_field
         )
+        if description.payload_fn is not None:
+            await self.coordinator.async_set(
+                description.payload_fn(self.coordinator.data, fields, tz, day)
+            )
+            return
+        await self.coordinator.async_set(fields)

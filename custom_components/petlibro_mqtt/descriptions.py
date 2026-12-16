@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime, tzinfo
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.binary_sensor import BinarySensorEntityDescription
@@ -63,20 +63,27 @@ class PetlibroSwitchDescription(SwitchEntityDescription):
     """A boolean setting (ATTR_SET_SERVICE {field: bool}).
 
     `value_fn` replaces reading `field` when the device reports the effect
-    elsewhere.
+    elsewhere or in another form (0/1, inverted). `payload_fn` builds the
+    fields to send for on (True) or off, when `{field: bool}` is not enough.
     """
 
     field: str
     value_fn: Callable[[DeviceState], bool | None] | None = None
+    payload_fn: Callable[[DeviceState, bool], dict[str, Any]] | None = None
     entity_category: EntityCategory | None = EntityCategory.CONFIG
 
 
 @dataclass(frozen=True, kw_only=True)
 class PetlibroSelectDescription(SelectEntityDescription):
-    """A setting with fixed values. `values` maps option -> device value."""
+    """A setting with fixed values. `values` maps option -> device value.
+
+    `payload_fn` builds the fields to send for a device value, when the
+    device wants related fields with it (as the app sends them).
+    """
 
     field: str  # dotted path for nested objects, e.g. petAlgo.reidThreshold
     values: dict[str, Any]
+    payload_fn: Callable[[DeviceState, Any, tzinfo, date], dict[str, Any]] | None = None
     entity_category: EntityCategory | None = EntityCategory.CONFIG
 
 
@@ -91,10 +98,17 @@ class PetlibroNumberDescription(NumberEntityDescription):
 
 @dataclass(frozen=True, kw_only=True)
 class PetlibroTimeDescription(TimeEntityDescription):
-    """A time of day. The state has only `utc_field`; both are sent."""
+    """A time of day. The state has only `utc_field`; both are sent.
+
+    `payload_fn` gets these two fields and returns all fields to send, when
+    the device wants related fields with them (the other end of a window).
+    """
 
     local_field: str
     utc_field: str
+    payload_fn: (
+        Callable[[DeviceState, dict[str, str], tzinfo, date], dict[str, Any]] | None
+    ) = None
     entity_category: EntityCategory | None = EntityCategory.CONFIG
 
 

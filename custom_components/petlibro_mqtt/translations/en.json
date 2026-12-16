@@ -156,6 +156,20 @@
       },
       "last_recording": {
         "name": "Last recording"
+      },
+      "water_weight": {
+        "name": "Weight on scale"
+      },
+      "battery_state": {
+        "name": "Battery state",
+        "state": {
+          "charged": "Charged",
+          "charging": "Charging",
+          "discharging": "Discharging"
+        }
+      },
+      "last_presence": {
+        "name": "Last seen at the fountain"
       }
     },
     "binary_sensor": {
@@ -205,6 +219,12 @@
       },
       "recording": {
         "name": "Recording"
+      },
+      "water_container_removed": {
+        "name": "Water container removed"
+      },
+      "plugged_in": {
+        "name": "Power supply"
       }
     },
     "button": {
@@ -275,6 +295,15 @@
       },
       "pet_detection": {
         "name": "Pet detection"
+      },
+      "pump": {
+        "name": "Pump"
+      },
+      "light": {
+        "name": "Light"
+      },
+      "filter_reminder": {
+        "name": "Filter reminder light"
       }
     },
     "select": {
@@ -345,6 +374,20 @@
           "all_day": "All day",
           "custom": "Custom"
         }
+      },
+      "pump_mode": {
+        "name": "Pump mode",
+        "state": {
+          "continuous": "Continuous flow",
+          "pet_sensing": "Pet-sensing flow"
+        }
+      },
+      "light_mode": {
+        "name": "Light hours",
+        "state": {
+          "always": "Always",
+          "schedule": "Scheduled"
+        }
       }
     },
     "number": {
@@ -376,6 +419,12 @@
       },
       "camera_end": {
         "name": "Camera active until"
+      },
+      "light_start": {
+        "name": "Light start"
+      },
+      "light_end": {
+        "name": "Light end"
       }
     },
     "camera": {

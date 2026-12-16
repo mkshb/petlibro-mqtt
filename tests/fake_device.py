@@ -21,7 +21,10 @@ ANSWERED = ("DEVICE_EXECUTE_SERVICE", "ATTR_SET_SERVICE")
 
 
 def answer_commands(
-    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, codes: Iterator[int]
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    codes: Iterator[int],
+    service_post: str = SERVICE_POST,
 ) -> list[dict[str, Any]]:
     """Answer every execute/set command with the next code; return what was sent."""
     sent: list[dict[str, Any]] = []
@@ -33,7 +36,7 @@ def answer_commands(
             return
         reply = {"cmd": data["cmd"], "msgId": data["msgId"], "code": next(codes)}
         hass.loop.call_soon(
-            async_fire_mqtt_message, hass, SERVICE_POST, json.dumps(reply)
+            async_fire_mqtt_message, hass, service_post, json.dumps(reply)
         )
 
     mqtt_mock.async_publish.side_effect = publish

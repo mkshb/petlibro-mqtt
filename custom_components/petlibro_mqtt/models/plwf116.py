@@ -1,0 +1,299 @@
+"""PETLIBRO Dockstream 2 Cordless fountain (PLWF116).
+
+Seen on firmware 0.3.29 and 0.3.62 (docs/protocol.md, "Fountains"). The
+device answers ATTR_SET_SERVICE with code 0 and pushes the changed state.
+Settings are sent the way the app sends them: some come with related fields
+(the light window with its length, the pump mode with its timings).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import UTC, date, datetime, tzinfo
+from typing import Any
+
+from homeassistant.components.binary_sensor import BinarySensorDeviceClass
+from homeassistant.components.sensor import SensorDeviceClass, SensorStateClass
+from homeassistant.const import (
+    PERCENTAGE,
+    SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
+    EntityCategory,
+    UnitOfMass,
+)
+
+from ..descriptions import (
+    ModelDefinition,
+    PetlibroBinarySensorDescription,
+    PetlibroSelectDescription,
+    PetlibroSensorDescription,
+    PetlibroSwitchDescription,
+    PetlibroTimeDescription,
+)
+from ..protocol import DeviceState
+from ..protocol.times import format_hhmm, parse_hhmm, utc_to_local
+
+# powerType: 2 on battery, 3 on the dock (mains).
+POWER_BATTERY = 2
+POWER_MAINS = 3
+
+# batteryState -> sensor state.
+_BATTERY_STATES = {
+    "CHARGED": "charged",
+    "CHARGING": "charging",
+    "USING": "discharging",
+}
+
+# useWaterType. The app offers these two for this model.
+_PUMP_MODES = {"continuous": 0, "pet_sensing": 2}
+# Sent with the pump mode, as the app does.
+_PUMP_TIMINGS = ("useWaterInterval", "useWaterDuration", "sensingWaterDuration")
+
+# lightAgingType: 1 always (while the light is on), 2 within the window.
+_LIGHT_ALWAYS = 1
+_LIGHT_SCHEDULE = 2
+_LIGHT_EDGES = ("lightingStartTime", "lightingEndTime")
+_DAY_MINUTES = 24 * 60
+
+
+def _int(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _ms_to_datetime(value: Any) -> datetime | None:
+    value = _int(value)
+    if value is None or value <= 0:
+        return None
+    return datetime.fromtimestamp(value / 1000, tz=UTC)
+
+
+def _flag(key: str, inverted: bool = False) -> Callable[[DeviceState], bool | None]:
+    """A switch the device reports as bool or as 0/1."""
+
+    def value(state: DeviceState) -> bool | None:
+        raw = state.attributes.get(key)
+        if isinstance(raw, bool):
+            on = raw
+        elif raw in (0, 1):
+            on = raw == 1
+        else:
+            return None
+        return not on if inverted else on
+
+    return value
+
+
+def _battery_state(state: DeviceState) -> str | None:
+    raw = state.attributes.get("batteryState")
+    return _BATTERY_STATES.get(raw) if isinstance(raw, str) else None
+
+
+def _plugged_in(state: DeviceState) -> bool | None:
+    power = _int(state.attributes.get("powerType"))
+    if power == POWER_MAINS:
+        return True
+    if power == POWER_BATTERY:
+        return False
+    return None
+
+
+def _pump_payload(state: DeviceState, on: bool) -> dict[str, Any]:
+    # waterStopSwitch stops the pump: on means not stopped.
+    return {"waterStopSwitch": not on}
+
+
+def _window_minutes(start_utc: Any, end_utc: Any) -> int | None:
+    """Length of the light window in minutes (lightingTimes)."""
+    start, end = parse_hhmm(start_utc), parse_hhmm(end_utc)
+    if start is None or end is None:
+        return None
+    minutes = (end.hour * 60 + end.minute - start.hour * 60 - start.minute) % (
+        _DAY_MINUTES
+    )
+    return minutes or _DAY_MINUTES
+
+
+def _light_window(state: DeviceState, tz: tzinfo, day: date) -> dict[str, Any]:
+    """The light window as the app sends it: local and UTC of both ends."""
+    fields: dict[str, Any] = {}
+    for edge in _LIGHT_EDGES:
+        utc = state.attributes.get(f"{edge}Utc")
+        local = utc_to_local(utc, tz, day)
+        if local is not None:
+            fields[edge] = format_hhmm(local)
+            fields[f"{edge}Utc"] = utc
+    return fields
+
+
+def _with_length(fields: dict[str, Any]) -> dict[str, Any]:
+    minutes = _window_minutes(
+        fields.get("lightingStartTimeUtc"), fields.get("lightingEndTimeUtc")
+    )
+    if minutes is not None:
+        fields["lightingTimes"] = minutes
+    return fields
+
+
+def _light_mode_payload(
+    state: DeviceState, value: Any, tz: tzinfo, day: date
+) -> dict[str, Any]:
+    # Switching the window off takes the times along; the type alone does
+    # nothing (smcneece/petlibro-local, fountains).
+    fields: dict[str, Any] = {"lightAgingType": value}
+    if isinstance(light := state.attributes.get("lightSwitch"), bool):
+        fields["lightSwitch"] = light
+    fields.update(_light_window(state, tz, day))
+    if value == _LIGHT_SCHEDULE:
+        _with_length(fields)
+    return fields
+
+
+def _light_time_payload(
+    state: DeviceState, changed: dict[str, str], tz: tzinfo, day: date
+) -> dict[str, Any]:
+    fields: dict[str, Any] = {}
+    if (aging := _int(state.attributes.get("lightAgingType"))) is not None:
+        fields["lightAgingType"] = aging
+    fields.update(_light_window(state, tz, day))
+    fields.update(changed)
+    return _with_length(fields)
+
+
+def _pump_mode_payload(
+    state: DeviceState, value: Any, tz: tzinfo, day: date
+) -> dict[str, Any]:
+    fields: dict[str, Any] = {"useWaterType": value}
+    for key in _PUMP_TIMINGS:
+        if (known := _int(state.attributes.get(key))) is not None:
+            fields[key] = known
+    return fields
+
+
+SENSORS: tuple[PetlibroSensorDescription, ...] = (
+    PetlibroSensorDescription(
+        key="water_weight",
+        translation_key="water_weight",
+        device_class=SensorDeviceClass.WEIGHT,
+        native_unit_of_measurement=UnitOfMass.GRAMS,
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda state: state.water.weight,
+    ),
+    PetlibroSensorDescription(
+        key="battery",
+        device_class=SensorDeviceClass.BATTERY,
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda state: _int(state.attributes.get("electricQuantity")),
+    ),
+    PetlibroSensorDescription(
+        key="battery_state",
+        translation_key="battery_state",
+        device_class=SensorDeviceClass.ENUM,
+        options=list(_BATTERY_STATES.values()),
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=_battery_state,
+    ),
+    PetlibroSensorDescription(
+        key="last_presence",
+        translation_key="last_presence",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        value_fn=lambda state: _ms_to_datetime(state.water.last_presence),
+        available_offline=True,
+    ),
+    PetlibroSensorDescription(
+        key="filter_replacement",
+        translation_key="filter_replacement",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        value_fn=lambda state: _ms_to_datetime(
+            state.attributes.get("filterNextReplacementTimestamp")
+        ),
+        available_offline=True,
+    ),
+    PetlibroSensorDescription(
+        key="wifi_signal",
+        translation_key="wifi_signal",
+        device_class=SensorDeviceClass.SIGNAL_STRENGTH,
+        native_unit_of_measurement=SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda state: state.rssi,
+    ),
+)
+
+BINARY_SENSORS: tuple[PetlibroBinarySensorDescription, ...] = (
+    PetlibroBinarySensorDescription(
+        key="water_container_removed",
+        translation_key="water_container_removed",
+        device_class=BinarySensorDeviceClass.PROBLEM,
+        value_fn=lambda state: state.water.container_removed,
+    ),
+    PetlibroBinarySensorDescription(
+        key="plugged_in",
+        translation_key="plugged_in",
+        device_class=BinarySensorDeviceClass.PLUG,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=_plugged_in,
+    ),
+)
+
+SWITCHES: tuple[PetlibroSwitchDescription, ...] = (
+    PetlibroSwitchDescription(
+        key="pump",
+        translation_key="pump",
+        field="waterStopSwitch",
+        value_fn=_flag("waterStopSwitch", inverted=True),
+        payload_fn=_pump_payload,
+        entity_category=None,
+    ),
+    PetlibroSwitchDescription(
+        key="light",
+        translation_key="light",
+        field="lightSwitch",
+        value_fn=_flag("lightSwitch"),
+        entity_category=None,
+    ),
+    PetlibroSwitchDescription(
+        key="filter_reminder",
+        translation_key="filter_reminder",
+        field="filterLedSwitch",
+        value_fn=_flag("filterLedSwitch"),
+    ),
+)
+
+SELECTS: tuple[PetlibroSelectDescription, ...] = (
+    PetlibroSelectDescription(
+        key="pump_mode",
+        translation_key="pump_mode",
+        field="useWaterType",
+        values=_PUMP_MODES,
+        payload_fn=_pump_mode_payload,
+    ),
+    PetlibroSelectDescription(
+        key="light_mode",
+        translation_key="light_mode",
+        field="lightAgingType",
+        values={"always": _LIGHT_ALWAYS, "schedule": _LIGHT_SCHEDULE},
+        payload_fn=_light_mode_payload,
+    ),
+)
+
+TIMES: tuple[PetlibroTimeDescription, ...] = tuple(
+    PetlibroTimeDescription(
+        key=f"light_{edge}",
+        translation_key=f"light_{edge}",
+        local_field=f"lighting{edge.capitalize()}Time",
+        utc_field=f"lighting{edge.capitalize()}TimeUtc",
+        payload_fn=_light_time_payload,
+    )
+    for edge in ("start", "end")
+)
+
+PLWF116 = ModelDefinition(
+    model="PLWF116",
+    name="Dockstream 2 Cordless Smart Fountain",
+    default_name="Dockstream",
+    sensors=SENSORS,
+    binary_sensors=BINARY_SENSORS,
+    switches=SWITCHES,
+    selects=SELECTS,
+    times=TIMES,
+)

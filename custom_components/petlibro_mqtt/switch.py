@@ -50,12 +50,14 @@ class PetlibroSwitch(PetlibroEntity, SwitchEntity):
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Turn the setting on."""
-        await self.coordinator.async_set(
-            settings_payload(self.entity_description.field, True)
-        )
+        await self.coordinator.async_set(self._payload(True))
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Turn the setting off."""
-        await self.coordinator.async_set(
-            settings_payload(self.entity_description.field, False)
-        )
+        await self.coordinator.async_set(self._payload(False))
+
+    def _payload(self, on: bool) -> dict[str, Any]:
+        description = self.entity_description
+        if description.payload_fn is not None:
+            return description.payload_fn(self.coordinator.data, on)
+        return settings_payload(description.field, on)

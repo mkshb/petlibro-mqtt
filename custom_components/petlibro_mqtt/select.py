@@ -8,6 +8,7 @@ from typing import Any
 from homeassistant.components.select import SelectEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.util import dt as dt_util
 
 from .coordinator import PetlibroConfigEntry, PetlibroCoordinator
 from .descriptions import PetlibroSelectDescription
@@ -63,8 +64,15 @@ class PetlibroSelect(PetlibroEntity, SelectEntity):
 
     async def async_select_option(self, option: str) -> None:
         """Send the chosen value."""
-        await self.coordinator.async_set(
-            settings_payload(
-                self.entity_description.field, self.entity_description.values[option]
+        description = self.entity_description
+        value = description.values[option]
+        if description.payload_fn is not None:
+            payload = description.payload_fn(
+                self.coordinator.data,
+                value,
+                dt_util.get_default_time_zone(),
+                dt_util.now().date(),
             )
-        )
+        else:
+            payload = settings_payload(description.field, value)
+        await self.coordinator.async_set(payload)
