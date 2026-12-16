@@ -14,3 +14,6 @@ __pycache__/
 .venv/
 .ruff_cache/
 node_modules/
+
+# Release text, written for the GitHub release by hand.
+RELEASE_NOTES.md

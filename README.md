@@ -208,11 +208,11 @@ image: /local/einstein.jpg            # optional
 ### Visits card
 
 <p>
-  <img src="docs/images/visits-card.jpg" alt="The visits card in the light theme: thumbnails of today's visits with the cat, the findings and the duration" width="340">
+  <img src="docs/images/visits-card.jpg" alt="The visits card in the light theme: today's visits with the day switcher, filters by cat, the cat, the findings and the duration of each visit, and one visit with the camera's guess" width="340">
   <img src="docs/images/visits-card-dark.jpg" alt="The visits card in the dark theme" width="340">
 </p>
 <p>
-  <img src="docs/images/visits-player.jpg" alt="A visit played in the card, with the cat, weight, findings, grams left and the drum before and after" width="340">
+  <img src="docs/images/visits-player.jpg" alt="A visit played in the card, with the cat, weight, findings, grams left and the drum after the visit" width="340">
   <img src="docs/images/visits-player-dark.jpg" alt="The same in the dark theme" width="340">
 </p>
 
