@@ -42,6 +42,8 @@ MIME_TYPES = {
 }
 EXTENSIONS = (*MIME_TYPES, "json")
 PART_SUFFIX = ".part.ts"
+# How long a counted folder size is reused (see ClipStore.usage).
+USAGE_MAX_AGE = 300.0
 # Files on their way: a JSON being written, an MP4 being remuxed.
 TMP_SUFFIX = ".tmp"
 PARTIAL_SUFFIX = ".partial.mp4"
@@ -89,6 +91,12 @@ class ClipStore:
         """`folder` is the device's folder below `root`."""
         self.root = root
         self.directory = root / folder
+        # (time.monotonic(), bytes): usage() stats every file, slow on a NAS.
+        self._usage: tuple[float, int] | None = None
+
+    def changed(self) -> None:
+        """Files were added or removed: the next usage() counts again."""
+        self._usage = None
 
     def path(self, day: str, stem: str, ext: str) -> Path | None:
         """Path of a clip's file; None for anything that is not one."""
@@ -182,6 +190,7 @@ class ClipStore:
 
     def delete(self, day: str, stem: str) -> bool:
         """Remove a clip's files. False if there was no such clip."""
+        self.changed()
         found = False
         for ext in EXTENSIONS:
             if (path := self.path(day, stem, ext)) and path.exists():
@@ -190,8 +199,16 @@ class ClipStore:
         self._remove_if_empty(self.directory / day)
         return found
 
-    def usage(self) -> int:
-        """Bytes used by this device's clips."""
+    def usage(self, max_age: float = USAGE_MAX_AGE) -> int:
+        """Bytes used by this device's clips, counted at most `max_age`
+        seconds ago (changed() starts over)."""
+        if self._usage is not None and time.monotonic() - self._usage[0] < max_age:
+            return self._usage[1]
+        total = self._count_usage()
+        self._usage = (time.monotonic(), total)
+        return total
+
+    def _count_usage(self) -> int:
         total = 0
         if self.directory.is_dir():
             for path in self.directory.rglob("*"):
@@ -204,6 +221,7 @@ class ClipStore:
         until at most `max_bytes` are used (0: no limit). Returns the number
         of clips deleted."""
         deleted = 0
+        self.changed()
         if not self.directory.is_dir():
             return deleted
         oldest_kept = (today - timedelta(days=keep_days - 1)).isoformat()
@@ -227,7 +245,7 @@ class ClipStore:
             self._remove_if_empty(day_dir)
         if max_bytes > 0:
             clips = self.clips()
-            total = self.usage()
+            total = self.usage(max_age=0)
             for clip in reversed(clips):
                 if total <= max_bytes:
                     break

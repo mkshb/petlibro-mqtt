@@ -957,3 +957,16 @@ async def test_recordings_follow_the_cameras_read_permission(
     )
     assert await listed() == ["2026-12-15/080000"]
     assert (await user_client.get(plain)).status == 200
+
+
+def test_folder_size_is_cached_until_something_changes(tmp_path: Path) -> None:
+    store = ClipStore(tmp_path, "luma-beef")
+    _make_clip(tmp_path, "2026-12-15", "080000", 1000)
+    size = store.usage()
+    # A file the store did not write: not seen while the count is fresh.
+    (tmp_path / "luma-beef" / "2026-12-15" / "090000.mp4").write_bytes(b"x" * 500)
+    assert store.usage() == size
+    store.changed()
+    assert store.usage() == size + 500
+    store.delete("2026-12-15", "090000")
+    assert store.usage() == size

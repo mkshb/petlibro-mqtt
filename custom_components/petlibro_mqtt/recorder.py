@@ -940,6 +940,7 @@ def device_folder(coordinator: PetlibroCoordinator) -> str:
 
 def _recover_parts(store: ClipStore, device: str, tz: tzinfo) -> int:
     """Remux leftover MPEG-TS files of clips that never finished."""
+    store.changed()
     recovered = 0
     for day, stem in store.parts():
         try:
@@ -997,6 +998,7 @@ def _finish_files(
     `pictures`: key frames by extension (thumbnail, before, after). None if
     the clip is too short.
     """
+    store.changed()
     part = store.part_path(day, stem)
     video = store.path(day, stem, "mp4")
     info = store.path(day, stem, "json")

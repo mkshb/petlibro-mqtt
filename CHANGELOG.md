@@ -4,6 +4,11 @@
 
 ### Improved
 
+- Faster with large video archives, above all on a NAS: the folder size is
+  counted at most every 5 minutes (and after every change) instead of on
+  every list request, and the pet card's request reads only as many days
+  as it needs. Measured with 600 clips: 48 ms to 0 ms and 94 ms to 15 ms
+  on a local disk.
 - When the PETLIBRO cloud refuses the device login the relay uses, Home
   Assistant now asks for the new login (reauthentication) besides the
   repair notice.

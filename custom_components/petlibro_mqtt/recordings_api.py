@@ -129,12 +129,20 @@ def clip_json(
 
 
 def _list(
-    coordinator: Any, day: str | None, pet_id: int | None
+    coordinator: Any, day: str | None, pet_id: int | None, limit: int
 ) -> list[tuple[Clip, set[str]]]:
-    """Clips (of one day, of one pet) with the pictures they have (executor)."""
+    """Clips (of one day, of one pet) with the pictures they have (executor).
+
+    Without a day the days are read newest first, and reading stops once
+    `limit` clips are found: the pet card wants its pet's last ones, and
+    each clip's JSON is a file read (slow on a NAS).
+    """
     store = coordinator.recorder.store
-    clips = []
-    for clip in store.clips(day):
+    clips: list[tuple[Clip, set[str]]] = []
+    days = [day] if day is not None else sorted(store.days(), reverse=True)
+    for clip in (c for d in days for c in store.clips(d)):
+        if len(clips) >= limit:
+            break
         if pet_id is not None and not any(
             isinstance(pet, dict) and pet.get("id") == pet_id
             for pet in clip.meta.get("pets") or ()
@@ -203,7 +211,7 @@ async def ws_list(
     if day is not None or "day" not in msg:
         for entry_id, coordinator in shown.items():
             clips = await hass.async_add_executor_job(
-                _list, coordinator, day, msg.get("pet_id")
+                _list, coordinator, day, msg.get("pet_id"), msg["limit"]
             )
             items.extend(
                 clip_json(
