@@ -659,8 +659,9 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
 
 
 def _describe(command: Command) -> str:
+    """The action (LEVELING, ...) of an action command, else the command."""
     action = command.payload.get("action")
-    return f"{command.cmd} {action}" if action else command.cmd
+    return str(action) if action else command.cmd
 
 
 def _rejected(command: Command, reply: Reply) -> HomeAssistantError:
@@ -670,6 +671,7 @@ def _rejected(command: Command, reply: Reply) -> HomeAssistantError:
         translation_placeholders={
             "command": _describe(command),
             "code": str(reply.code),
-            "message": reply.message or "-",
+            # The device sends no text with its codes so far.
+            "detail": f": {reply.message}" if reply.message else "",
         },
     )

@@ -147,3 +147,20 @@ test("one press at a time until the device answered", async () => {
   await settle();
   assert.deepEqual($$(card, ".action").map((b) => b.disabled), [false, false, false]);
 });
+
+test("a failed press leaves the message to Home Assistant", async () => {
+  const window = loadCard("luma");
+  const hass = hassWithLuma();
+  hass.callService = (domain, service, data) => {
+    hass.calls.push([domain, service, data]);
+    return Promise.reject(new Error("The device refused LEVELING (code 2056)."));
+  };
+  const card = await mount(window, "luma", {}, hass);
+  const shown = [];
+  card.addEventListener("hass-notification", (ev) => shown.push(ev.detail));
+  $(card, '[data-press="level"]').click();
+  await settle();
+  assert.equal(hass.calls.length, 1);
+  assert.deepEqual(shown, []);
+  assert.deepEqual($$(card, ".action").map((b) => b.disabled), [false, false, false]);
+});

@@ -389,7 +389,7 @@
       "message": "Das Gerät hat auf {command} nicht geantwortet. Ist es online, und darf der MQTT-Benutzer von Home Assistant auf dl/MODEL/SERIAL/device/service/sub schreiben?"
     },
     "command_rejected": {
-      "message": "Das Gerät hat {command} abgelehnt (Code {code}: {message})."
+      "message": "Das Gerät hat {command} abgelehnt (Code {code}{detail})."
     },
     "nothing_to_cancel": {
       "message": "Nichts abzubrechen: Das Gerät ist untätig."

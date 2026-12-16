@@ -4,7 +4,7 @@
  * settings in tabs. */
 import { FormEditor } from "./shared/editor";
 import type { FormField, HaCameraStream, HassEntity, HomeAssistant, LovelaceCardConfig } from "./shared/ha";
-import { DOMAIN, errorText, esc, fire, language, registerCard, relativeTime, texts } from "./shared/util";
+import { DOMAIN, esc, fire, language, registerCard, relativeTime, texts } from "./shared/util";
 
 const CARD_VERSION = "0.1.0";
 const CARD_TAG = "petlibro-mqtt-luma-card";
@@ -88,7 +88,7 @@ const EN = {
   lastClean: "Last cleaned {t}", never: "Not cleaned yet", offline: "Offline", catInside: "Cat inside",
   live: "Live", stop: "Stop", sleepSettings: "Sleep mode settings", sleepOn: "Sleep mode is on", noPicture: "No camera picture", cameraOff: "Camera off",
   confirmEmpty: "Empty all litter from the drum into the waste bin?",
-  noDevice: "No PETLIBRO Luma found.", failed: "Action failed",
+  noDevice: "No PETLIBRO Luma found.",
   cfgDevice: "Device", cfgName: "Name (optional)", cfgImage: "Picture URL instead of the camera (optional)",
   gAutoClean: "Automatic cleaning", gWasteBin: "Waste bin", gOdorAuto: "Automatic odor control",
   gOdorManual: "Manual odor control", gCamera: "Operation",
@@ -108,7 +108,7 @@ const DE: Text = {
   lastClean: "Zuletzt gereinigt {t}", never: "Noch nicht gereinigt", offline: "Offline", catInside: "Katze drin",
   live: "Live", stop: "Stopp", sleepSettings: "Schlafmodus-Einstellungen", sleepOn: "Schlafmodus ist an", noPicture: "Kein Kamerabild", cameraOff: "Kamera aus",
   confirmEmpty: "Die gesamte Streu aus der Trommel in den Abfallbehälter entleeren?",
-  noDevice: "Keine PETLIBRO Luma gefunden.", failed: "Aktion fehlgeschlagen",
+  noDevice: "Keine PETLIBRO Luma gefunden.",
   cfgDevice: "Gerät", cfgName: "Name (optional)", cfgImage: "Bild-URL statt der Kamera (optional)",
   gAutoClean: "Automatische Reinigung", gWasteBin: "Abfallbehälter", gOdorAuto: "Automatische Geruchskontrolle",
   gOdorManual: "Manuelle Geruchskontrolle", gCamera: "Betrieb",
@@ -642,8 +642,8 @@ class PetlibroMqttLumaCard extends HTMLElement implements States {
   private async _call(domain: string, service: string, data: Record<string, unknown>): Promise<void> {
     try {
       await this._hass?.callService(domain, service, data);
-    } catch (err) {
-      fire(this, "hass-notification", { message: `${this._t.failed}: ${errorText(err)}` });
+    } catch {
+      // Home Assistant already showed the error, in the user's language.
     }
   }
 

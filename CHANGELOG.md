@@ -47,6 +47,10 @@
 
 ### Fixed
 
+- Luma card: a failed action showed two messages, Home Assistant's in your
+  language and the card's own in English. Only Home Assistant's is left. A
+  refused command reads "The device refused LEVELING (code 2056)." instead
+  of naming the MQTT command and an empty text.
 - Pet card: the values of each litter box (weight, grams, "on ...") are
   matched by the device, not by names. Renamed devices or entities, or two
   litter boxes with the same name, mixed them up; the card now also shows

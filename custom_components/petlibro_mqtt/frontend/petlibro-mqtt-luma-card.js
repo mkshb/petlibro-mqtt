@@ -22,7 +22,6 @@ function relativeTime(iso, lang) {
 function fire(element, type, detail) {
   element.dispatchEvent(new CustomEvent(type, { bubbles: true, composed: true, detail }));
 }
-var errorText = (err) => err instanceof Error ? err.message : String(err?.message ?? err);
 function registerCard(info) {
   if (customElements.get(info.tag)) return;
   customElements.define(info.tag, info.card);
@@ -172,7 +171,6 @@ var EN = {
   cameraOff: "Camera off",
   confirmEmpty: "Empty all litter from the drum into the waste bin?",
   noDevice: "No PETLIBRO Luma found.",
-  failed: "Action failed",
   cfgDevice: "Device",
   cfgName: "Name (optional)",
   cfgImage: "Picture URL instead of the camera (optional)",
@@ -235,7 +233,6 @@ var DE = {
   cameraOff: "Kamera aus",
   confirmEmpty: "Die gesamte Streu aus der Trommel in den Abfallbehälter entleeren?",
   noDevice: "Keine PETLIBRO Luma gefunden.",
-  failed: "Aktion fehlgeschlagen",
   cfgDevice: "Gerät",
   cfgName: "Name (optional)",
   cfgImage: "Bild-URL statt der Kamera (optional)",
@@ -707,8 +704,7 @@ var PetlibroMqttLumaCard = class extends HTMLElement {
   async _call(domain, service, data) {
     try {
       await this._hass?.callService(domain, service, data);
-    } catch (err) {
-      fire(this, "hass-notification", { message: `${this._t.failed}: ${errorText(err)}` });
+    } catch {
     }
   }
   _onClick(ev) {

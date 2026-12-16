@@ -389,7 +389,7 @@
       "message": "The device did not answer {command}. Is it online, and may Home Assistant's MQTT user write to dl/MODEL/SERIAL/device/service/sub?"
     },
     "command_rejected": {
-      "message": "The device refused {command} (code {code}: {message})."
+      "message": "The device refused {command} (code {code}{detail})."
     },
     "nothing_to_cancel": {
       "message": "Nothing to cancel: the device is idle."

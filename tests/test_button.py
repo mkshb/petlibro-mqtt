@@ -72,7 +72,11 @@ async def test_rejected(
     with pytest.raises(HomeAssistantError) as err:
         await _press(hass, "button.luma_clean")
     assert err.value.translation_key == "command_rejected"
-    assert err.value.translation_placeholders["code"] == "2039"
+    assert err.value.translation_placeholders == {
+        "command": "CLEAN",
+        "code": "2039",
+        "detail": "",
+    }
 
 
 async def test_second_reply_is_ignored(
