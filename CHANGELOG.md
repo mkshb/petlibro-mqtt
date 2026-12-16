@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0b3 (beta)
 
 - Every release has the integration as `petlibro_mqtt.zip` attached, and
   HACS installs from it (`zip_release`). That way GitHub counts the
