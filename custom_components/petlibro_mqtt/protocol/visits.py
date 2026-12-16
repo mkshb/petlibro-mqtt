@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass, field
+import math
 from statistics import median
 from typing import Any
 
@@ -178,7 +179,17 @@ def _int(value: Any) -> bool:
 
 
 def _number(value: Any) -> bool:
-    return isinstance(value, int | float) and not isinstance(value, bool)
+    """A finite number (JSON allows NaN and Infinity)."""
+    return (
+        isinstance(value, int | float)
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+    )
+
+
+def _items(value: Any) -> list[Any]:
+    """A list from a payload, empty for anything else."""
+    return value if isinstance(value, list) else []
 
 
 def scale_samples(payload: dict[str, Any]) -> list[tuple[int, float]]:
@@ -193,7 +204,7 @@ def scale_samples(payload: dict[str, Any]) -> list[tuple[int, float]]:
     tare = payload.get("tareValue")
     values = [
         item.get("weight")
-        for item in payload.get("content") or ()
+        for item in _items(payload.get("content"))
         if isinstance(item, dict)
     ]
     if not (_int(first) and _int(last) and _number(tare) and values):
@@ -245,7 +256,7 @@ class WeightLog:
         stamp = payload.get("ts")
         if not _int(stamp):
             return
-        for result in payload.get("results") or ():
+        for result in _items(payload.get("results")):
             if not isinstance(result, dict):
                 continue
             weight = result.get("obsWeight")

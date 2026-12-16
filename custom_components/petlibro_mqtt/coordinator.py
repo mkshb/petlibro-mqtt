@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections import OrderedDict
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 import logging
 from typing import TYPE_CHECKING, Any
 
@@ -115,6 +115,7 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
         # then it is the saved one, possibly old.
         self._live = False
         self._mqtt_connected = True
+        self._bad_message_logged: dict[str | None, datetime] = {}
         # One start action at a time; stops never wait for it.
         self._start_lock = asyncio.Lock()
         self._external_sets: OrderedDict[str, dict[str, Any]] = OrderedDict()
@@ -433,6 +434,23 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
             _LOGGER.debug("Could not send %s: %s", command.cmd, err)
 
     @callback
+    def _async_log_bad_message(self, message: Message) -> None:
+        """Log a message the state could not take, at most once an hour per
+        command (without the payload: it can hold private data)."""
+        now = dt_util.utcnow()
+        last = self._bad_message_logged.get(message.cmd)
+        if last is not None and now - last < timedelta(hours=1):
+            return
+        self._bad_message_logged[message.cmd] = now
+        _LOGGER.warning(
+            "%s: could not use a %s message on %s; please report it",
+            self.display_name,
+            message.cmd,
+            message.topic.channel,
+            exc_info=True,
+        )
+
+    @callback
     def _async_mqtt_connection_changed(self, connected: bool) -> None:
         was_connected, self._mqtt_connected = self._mqtt_connected, connected
         if connected:
@@ -495,7 +513,11 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
             future.set_result(reply)
         external = self._external_sets.pop(reply.msg_id, None) if reply else None
         firmware = self.data.firmware
-        changed = self.data.apply(message)
+        try:
+            changed = self.data.apply(message)
+        except Exception:  # noqa: BLE001 - one odd message must not stop the rest
+            self._async_log_bad_message(message)
+            changed = False
         if external and reply and reply.ok:
             self.data.apply_settings(external)
             changed = True

@@ -14,6 +14,11 @@
 
 ### Fixed
 
+- Messages with unexpected types (a number where a list belongs, a list as
+  an action, NaN or infinite numbers), payloads over 256 KB or nested too
+  deep no longer raise in the MQTT callback; they are ignored, or the odd
+  field is. A message the state cannot take is logged at most once an hour
+  per command, without its content, and the device stays online.
 - A stop that the device refused or did not answer no longer makes the
   regular end of the operation look stopped (the last cleaning was not
   updated then). A stop request belongs to the running operation and is

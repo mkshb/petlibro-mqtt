@@ -2,8 +2,10 @@
 
 from datetime import timedelta
 import json
+from unittest.mock import patch
 
 from freezegun.api import FrozenDateTimeFactory
+import pytest
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
     async_fire_mqtt_message,
@@ -304,3 +306,29 @@ async def test_time_request_answered_without_relay(
     assert answer["code"] == 0
     assert answer["timezoneOffsetSeconds"] == 3600
     assert answer["nextDSTTransitionTs"] == 1806195600000
+
+
+async def test_a_message_the_state_cannot_take_is_logged_not_raised(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    config_entry: MockConfigEntry,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    await _setup(hass, config_entry)
+    topic = f"dl/{MODEL}/{SERIAL}/device/heart/post"
+    with patch(
+        "custom_components.petlibro_mqtt.coordinator.DeviceState.apply",
+        side_effect=RuntimeError("boom"),
+    ):
+        for number in range(3):
+            async_fire_mqtt_message(
+                hass, topic, json.dumps({"cmd": "HEARTBEAT", "msgId": f"b{number}"})
+            )
+            await hass.async_block_till_done()
+    # Logged once (rate limited), without the payload.
+    assert caplog.text.count("could not use a HEARTBEAT message") == 1
+    async_fire_mqtt_message(
+        hass, topic, json.dumps({"cmd": "HEARTBEAT", "msgId": "ok"})
+    )
+    await hass.async_block_till_done()
+    assert hass.states.get("binary_sensor.luma_connectivity").state == STATE_ON

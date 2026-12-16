@@ -112,10 +112,18 @@ def parse_broadcast(topic: str, payload: str | bytes) -> Message | None:
     return _decode(Topic(parts[1], "", "broadcast", Direction.CLOUD), payload)
 
 
+# The largest payload in the captures had 4.7 KB; anything far beyond that
+# is not a PETLIBRO message.
+MAX_PAYLOAD_BYTES = 256 * 1024
+
+
 def _decode(parsed_topic: Topic, payload: str | bytes) -> Message | None:
+    if len(payload) > MAX_PAYLOAD_BYTES:
+        return None
     try:
         data = json.loads(payload)
-    except ValueError:
+    except (ValueError, RecursionError):
+        # Not JSON, or nested too deep to decode.
         return None
     if not isinstance(data, dict):
         return None

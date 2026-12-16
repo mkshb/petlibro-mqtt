@@ -172,9 +172,10 @@ class DeviceState:
             return Activity.PAUSED
         if exec_state == EXEC_ENDING:
             return Activity.STOPPING
-        return _ACTION_ACTIVITY.get(
-            self.attributes.get("deviceAction", ""), Activity.WORKING
-        )
+        action = self.attributes.get("deviceAction")
+        if not isinstance(action, str):
+            return Activity.WORKING
+        return _ACTION_ACTIVITY.get(action, Activity.WORKING)
 
     def stable_activity(self) -> Activity | None:
         """Activity without the device's short transitions.
@@ -470,6 +471,8 @@ class DeviceState:
             return  # an old event, sent late: the operation moved on
         self._took(("deviceExecState", "deviceAction"), sent)
         step = payload.get("execStep")
+        if not isinstance(step, str):
+            step = None
         raw_action = payload.get("action")
         action = payload.get("deviceAction") or raw_action
         stop = isinstance(raw_action, str) and raw_action.startswith(STOP_PREFIX)
