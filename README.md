@@ -285,6 +285,75 @@ a cat on the scale for at least 5 seconds while the Luma was idle, with no
 verdict from the device. If the camera matched a cat in such a visit, the
 visits card shows it as a guess, e.g. *Mia?*.
 
+## Automation examples
+
+Entity IDs as created in English; yours may differ (Settings → Entities).
+
+Notify when the waste bin is full:
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.luma_waste_bin_full
+    to: "on"
+actions:
+  - action: notify.notify
+    data:
+      message: The Luma's waste bin is full.
+```
+
+Clean after the cat left, but not at night (the device's own automatic
+cleaning does this too; use one or the other):
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.luma_cat_inside
+    to: "off"
+    for: "00:05:00"
+conditions:
+  - condition: time
+    after: "07:00:00"
+    before: "22:00:00"
+actions:
+  - action: button.press
+    target:
+      entity_id: button.luma_clean
+```
+
+A start is refused (with a message in the logbook of the automation) while
+a cat is inside, the waste bin is out or another operation runs, so the
+automation cannot start the drum in those cases.
+
+Tell when the device stops reporting (offline for 30 minutes):
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.luma_connectivity
+    to: "off"
+    for: "00:30:00"
+actions:
+  - action: notify.notify
+    data:
+      message: The Luma has not reported for 30 minutes.
+```
+
+## Privacy
+
+- Everything stays in Home Assistant: the device's state in Home
+  Assistant's storage, the videos in the recording folder you choose.
+  Nothing is sent anywhere by the integration, except with the cloud relay
+  on: then the device's own messages go to the PETLIBRO cloud, as they
+  would without Home Assistant.
+- The device's login (it is also its cloud login) is stored in the config
+  entry, like other integrations' credentials.
+- Diagnostics leave out the login, serial number, camera address and ID,
+  Wi-Fi name, recording folder, pet names and any free text of the device
+  state.
+- The videos show what the camera in the drum sees. Who can watch them in
+  Home Assistant: see [Recording visits](#recording-visits).
+
 ## Known limitations
 
 - **Real cat visits are not confirmed yet.** Visits were tested with a

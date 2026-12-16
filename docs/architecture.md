@@ -314,3 +314,32 @@ repo.
   `tools/sanitize_capture.py` for fixtures.
 - No TUTK/vendor binaries, no product images (no rights).
 - README states clearly: unofficial, not affiliated with PETLIBRO.
+
+## Tasks, threads and failures
+
+What runs where, and what happens when something fails:
+
+| Part | Runs as | Stops with |
+|---|---|---|
+| Coordinator (state, commands, time answers) | callbacks of Home Assistant's MQTT integration; timers for online check, midnight, time fallback | unload: unsubscribed, timers and pending commands cancelled, state saved |
+| Cloud relay | paho network thread; hands everything to the event loop | unload: thread stopped, later callbacks ignored |
+| Camera session | asyncio task (Kalay over UDP), one per device, shared by live view, pictures and recorder | 10 s after the last user, or unload |
+| Recorder | callbacks on the camera's frames; a writer task per clip; file work in the executor | unload: the running clip is finished, its files written |
+| Login capture | asyncio TCP server during the config flow | when a login came, after 10 minutes, or when the flow ends |
+
+| Failure | Effect |
+|---|---|
+| Internet or PETLIBRO cloud down, relay on | Local control and state go on; the integration answers the device's time request itself; the app shows the device offline. |
+| MQTT broker down | Entities with live values unavailable at once, commands refused; after the broker is back the state is requested at once. |
+| Device off or out of Wi-Fi | Offline after 5 minutes, repair issue after 15. |
+| Camera unreachable | Picture and live view fail; the last picture stands in for up to 10 minutes; visits are still counted (MQTT). |
+| Recording folder full, slow or away | No new clips below 512 MB free; a clip ends early if the storage falls behind; repair issues; the rest goes on. |
+
+**Local-first, not fully offline.** Everything the integration does works
+without the internet. The device itself still wants the PETLIBRO cloud for
+some things that are not the integration's: the app, its own firmware
+updates, uploading its logs. With the relay off and the device blocked from
+the internet these stop; clock, sleep mode and cleaning keep working
+(tested 2026-12-14), and the camera in Home Assistant works without the
+internet (tested over 30 minutes).
+

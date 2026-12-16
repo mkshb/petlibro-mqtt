@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Documentation
+
+- README: automation examples, privacy, removal and going back to the
+  cloud, who sees the videos, the release steps. Architecture: QoS,
+  availability, start checks, time answers, tasks and threads, failure
+  behaviour, local-first versus offline. Network guide: broker ACLs and
+  firmware updates. A quality scale self-assessment.
+
 ### Improved
 
 - Faster with large video archives, above all on a NAS: the folder size is
