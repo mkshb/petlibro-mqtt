@@ -5,6 +5,9 @@
     "frontend",
     "media_source"
   ],
+  "categories": [
+    "pets"
+  ],
   "codeowners": [
     "@mkshb"
   ],
