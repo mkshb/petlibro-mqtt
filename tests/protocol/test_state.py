@@ -463,3 +463,20 @@ def test_boot_and_clock_correction_start_the_times_over() -> None:
     # Without a time stamp: taken.
     state.apply(_msg("event", {**push, "volume": 4}))
     assert state.attributes["volume"] == 4
+
+
+def test_stop_request_belongs_to_the_running_operation() -> None:
+    state = DeviceState(attributes={"deviceExecState": "NORMAL"})
+    start = {"cmd": "DEVICE_EXECUTE_EVENT", "execStep": "EXECUTE_START"}
+    end = {"cmd": "DEVICE_EXECUTE_EVENT", "execStep": "EXECUTE_END"}
+    state.apply(_msg("event", {**start, "action": "LEVELING", "msgId": "1"}))
+    state.note_stop_requested()
+    # The leveling ends on its own (the stop came too late), then a clean
+    # starts: the old stop request is not meant for it.
+    state.apply(_msg("event", {**end, "action": "LEVELING", "msgId": "2"}))
+    state.note_stop_requested()  # a stop that then failed, left behind
+    state.apply(_msg("event", {**start, "action": "CLEAN", "msgId": "3"}))
+    state.apply(
+        _msg("event", {**end, "action": "CLEAN", "execTime": 1_000, "msgId": "4"})
+    )
+    assert state.last_clean == 1_000

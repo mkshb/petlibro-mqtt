@@ -353,11 +353,18 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
         candidates = (
             [action] if action in STOPPABLE_ACTIONS else list(STOPPABLE_ACTIONS)
         )
-        for candidate in candidates:
-            command = execute(self.model.model, self.serial, STOP_PREFIX + candidate)
-            reply = await self.async_send(command)
-            if reply.ok:
-                return
+        try:
+            for candidate in candidates:
+                command = execute(
+                    self.model.model, self.serial, STOP_PREFIX + candidate
+                )
+                reply = await self.async_send(command)
+                if reply.ok:
+                    return
+        except BaseException:
+            self.data.clear_stop_request()
+            raise
+        self.data.clear_stop_request()
         raise _rejected(command, reply)
 
     @callback

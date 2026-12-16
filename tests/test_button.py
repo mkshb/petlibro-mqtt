@@ -278,3 +278,51 @@ async def test_one_start_at_a_time_and_cancel_does_not_wait(
         first.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await first
+
+
+async def test_failed_stop_does_not_mark_the_regular_end_as_stopped(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, config_entry: MockConfigEntry
+) -> None:
+    """A refused STOP must not make the clean's normal end look stopped."""
+    await _setup(hass, config_entry)
+    before = hass.states.get("sensor.luma_last_cleaning").state
+    _fire_running(hass, "CLEAN")
+    await hass.async_block_till_done()
+    _device(hass, mqtt_mock, iter([2039]))
+    with pytest.raises(HomeAssistantError) as err:
+        await _press(hass, "button.luma_cancel_current_operation")
+    assert err.value.translation_key == "command_rejected"
+    # The clean runs on and ends normally.
+    async_fire_mqtt_message(
+        hass,
+        EVENT_POST,
+        json.dumps(
+            {
+                "cmd": "DEVICE_EXECUTE_EVENT",
+                "execStep": "EXECUTE_END",
+                "action": "CLEAN",
+                "deviceAction": "CLEAN",
+                "execTime": 1_797_400_000_000,
+                "msgId": "end-clean",
+            }
+        ),
+    )
+    await hass.async_block_till_done()
+    after = hass.states.get("sensor.luma_last_cleaning").state
+    assert after != before
+    assert after.startswith("2026-12-16")
+
+
+async def test_stop_without_answer_is_forgotten(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, config_entry: MockConfigEntry
+) -> None:
+    await _setup(hass, config_entry)
+    _fire_running(hass, "CLEAN")
+    await hass.async_block_till_done()
+    coordinator = config_entry.runtime_data
+    with (
+        patch("custom_components.petlibro_mqtt.coordinator.COMMAND_TIMEOUT", 0.05),
+        pytest.raises(HomeAssistantError),
+    ):
+        await coordinator.async_cancel()
+    assert not coordinator.data._stop_requested

@@ -249,6 +249,12 @@ class DeviceState:
         """A STOP_* is about to be sent for the running operation."""
         self._stop_requested = True
 
+    def clear_stop_request(self) -> None:
+        """The STOP_* failed (refused, no answer): the operation runs on and
+        its end is a normal one. If the device stopped anyway, its
+        EXECUTE_END STOP_<action> still says so."""
+        self._stop_requested = False
+
     @property
     def is_running(self) -> bool:
         """True while an operation is in progress or paused."""
@@ -481,6 +487,14 @@ class DeviceState:
                 exec_state = EXEC_RUNNING
             elif step in STEPS_PAUSED:
                 exec_state = EXEC_PAUSED
+        if (
+            exec_state == EXEC_RUNNING
+            and self.attributes.get("deviceExecState") in (None, EXEC_NORMAL)
+            and not stop
+        ):
+            # A new operation from idle: a stop asked for an earlier one is
+            # not meant for it.
+            self._stop_requested = False
         if isinstance(exec_state, str):
             self.attributes["deviceExecState"] = exec_state
         if isinstance(action, str):

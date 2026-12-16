@@ -14,6 +14,10 @@
 
 ### Fixed
 
+- A stop that the device refused or did not answer no longer makes the
+  regular end of the operation look stopped (the last cleaning was not
+  updated then). A stop request belongs to the running operation and is
+  dropped when a new one starts.
 - The device is offline at once when the connection to the MQTT broker
   drops, and after a restart only once it was heard from again: saved values
   no longer look live. Values that stay true while offline (last cleaning,
