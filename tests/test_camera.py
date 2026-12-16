@@ -1,5 +1,6 @@
 """Camera entity: live view and still pictures from the device's camera."""
 
+import asyncio
 import time
 from unittest.mock import patch
 
@@ -24,6 +25,7 @@ from custom_components.petlibro_mqtt.const import (
 from custom_components.petlibro_mqtt.diagnostics import (
     async_get_config_entry_diagnostics,
 )
+from custom_components.petlibro_mqtt.kalay.assembler import VideoFrame
 from custom_components.petlibro_mqtt.kalay.client import KalayError
 from tests.replay import MODEL, SERIAL, device_messages
 
@@ -151,3 +153,49 @@ async def test_no_stream_without_address(
     await _setup(hass, {})
     camera = hass.data["camera"].get_entity(CAMERA)
     assert await camera.stream_source() is None
+
+
+def _camera_entity(hass: HomeAssistant):
+    return hass.data["camera"].get_entity(CAMERA)
+
+
+async def test_old_picture_is_not_shown_for_ever(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient
+) -> None:
+    await _setup(hass, {CONF_CAMERA_HOST: HOST})
+    assert (await async_get_image(hass, CAMERA)).content == b"jpeg:keyframe"
+    camera = _camera_entity(hass)
+    FakeClient.error = KalayError("no answer")
+    # A failed new picture: the last one stands in while it is not too old.
+    camera._image_at -= 120
+    assert (await async_get_image(hass, CAMERA)).content == b"jpeg:keyframe"
+    camera._image_at -= 600
+    with pytest.raises(HomeAssistantError):
+        await async_get_image(hass, CAMERA)
+
+
+class RunningStream(FakeStream):
+    """A session that runs (recording), its last key frame a bit old."""
+
+    def __init__(self, name, host, uid) -> None:
+        super().__init__(name, host, uid)
+        self.last_keyframe_at = time.monotonic() - 60
+        self.listeners = []
+
+    def add_listener(self, on_frame):
+        self.listeners.append(on_frame)
+        asyncio.get_running_loop().call_soon(
+            on_frame, VideoFrame(b"\x00\x00\x00\x01\x65nextkey!", True, 1)
+        )
+        return lambda: self.listeners.remove(on_frame)
+
+
+async def test_picture_from_the_running_session(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient
+) -> None:
+    """No second camera session while one runs."""
+    with patch("custom_components.petlibro_mqtt.CameraStream", RunningStream):
+        await _setup(hass, {CONF_CAMERA_HOST: HOST})
+        image = await async_get_image(hass, CAMERA)
+    assert image.content == b"jpeg:nextkey!"
+    assert FakeClient.calls == []

@@ -26,6 +26,12 @@
 
 ### Fixed
 
+- Camera: when no new picture can be had, the last one stands in for at
+  most 10 minutes instead of for ever; while a session runs (live view or a
+  recording) the picture comes from it instead of a second session to the
+  camera. The integration now depends on Home Assistant's stream
+  integration, which brings PyAV and NumPy in the versions Home Assistant
+  pins; before, setups without `default_config` could lack them.
 - Recordings: an MP4 is written under a temporary name and renamed when
   complete, and the JSON files are written atomically, so a crash or a full
   disk leaves no broken clip; additions to a clip's JSON no longer get lost

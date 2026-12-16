@@ -28,6 +28,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import PetlibroConfigEntry, PetlibroCoordinator
 from .entity import PetlibroEntity
+from .kalay.assembler import VideoFrame
 from .kalay.client import KalayClient, KalayError
 from .kalay.stream import CameraStream
 from .media import keyframe_to_jpeg
@@ -44,6 +45,12 @@ IMAGE_MAX_AGE = 30.0
 # A key frame of a running live view this young serves as the picture.
 LIVE_KEYFRAME_MAX_AGE = 5.0
 SESSION_TIMEOUT = 20.0
+# When no new picture can be had, the last one stands in at most this long;
+# an older one would show a drum that may look different now.
+STALE_IMAGE_MAX_AGE = 600.0
+# A running session (live view, recording) delivers a key frame every
+# second or two; wait this long for it rather than open a second session.
+RUNNING_KEYFRAME_WAIT = 5.0
 
 
 async def async_setup_entry(
@@ -93,6 +100,27 @@ class PetlibroCamera(PetlibroEntity, Camera):
             and self.coordinator.data.camera_uid is not None
         )
 
+    def _fallback(self, now: float) -> bytes | None:
+        """The last picture if not too old, else none."""
+        if self._image and now - self._image_at < STALE_IMAGE_MAX_AGE:
+            return self._image
+        return None
+
+    async def _async_next_keyframe(self) -> bytes:
+        """The next key frame of the running session."""
+        future: asyncio.Future[bytes] = self.hass.loop.create_future()
+
+        def on_frame(frame: VideoFrame) -> None:
+            if frame.keyframe and not future.done():
+                future.set_result(frame.data)
+
+        remove = self._stream.add_listener(on_frame)
+        try:
+            async with asyncio.timeout(RUNNING_KEYFRAME_WAIT):
+                return await future
+        finally:
+            remove()
+
     async def async_camera_image(
         self, width: int | None = None, height: int | None = None
     ) -> bytes | None:
@@ -118,19 +146,23 @@ class PetlibroCamera(PetlibroEntity, Camera):
             host = self._host
             uid = self.coordinator.data.camera_uid
             if not host or uid is None:
-                return None
+                return self._fallback(now)
             try:
-                keyframe = await KalayClient(host, uid).async_fetch_keyframe(
-                    SESSION_TIMEOUT
-                )
+                if self._stream.active:
+                    # Use the running session; the camera takes few at once.
+                    keyframe = await self._async_next_keyframe()
+                else:
+                    keyframe = await KalayClient(host, uid).async_fetch_keyframe(
+                        SESSION_TIMEOUT
+                    )
                 image = await self.hass.async_add_executor_job(
                     keyframe_to_jpeg, keyframe
                 )
-            except (KalayError, OSError, ValueError) as err:
+            except (KalayError, OSError, ValueError, TimeoutError) as err:
                 _LOGGER.debug(
                     "No picture from %s: %s", self.coordinator.display_name, err
                 )
-                return self._image
+                return self._fallback(now)
             self._image = image
             self._image_at = time.monotonic()
             return image

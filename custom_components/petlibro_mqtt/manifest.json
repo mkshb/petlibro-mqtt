@@ -15,7 +15,8 @@
   "dependencies": [
     "http",
     "mqtt",
-    "network"
+    "network",
+    "stream"
   ],
   "documentation": "https://github.com/mkshb/petlibro-mqtt",
   "integration_type": "hub",
