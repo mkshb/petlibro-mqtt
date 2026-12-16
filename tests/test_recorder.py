@@ -799,3 +799,40 @@ async def test_write_failure_raises_issue_until_a_clip_is_saved(
     clock.now += 4
     await _tick(hass, entry)
     assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None
+
+
+async def test_verdict_on_an_earlier_visit_is_not_the_running_clips(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, tmp_path: Path, clock: Clock
+) -> None:
+    """The cat came back fast: the verdict on the first visit arrives while
+    the second one is recorded."""
+    entry = await _setup(hass, tmp_path, record=False)
+    recorder = entry.runtime_data.recorder
+    recorder.async_record_clip(4)
+    FakeStream.instances[0].play(2)
+    now_ms = int(dt_util.utcnow().timestamp() * 1000)
+    for msg_id, pet_id, when in (
+        ("earlier", 7, now_ms - 120_000),
+        ("this", 8, now_ms),
+    ):
+        async_fire_mqtt_message(
+            hass,
+            EVENT_POST,
+            json.dumps(
+                {
+                    "cmd": "PET_POTTY_EVENT",
+                    "msgId": msg_id,
+                    "startTime": when,
+                    "duration": 20,
+                    "petId": pet_id,
+                }
+            ),
+        )
+    await hass.async_block_till_done()
+    assert recorder.recording is not None
+    assert recorder.recording.pet_ids == {8}
+    FakeStream.instances[0].play(3)
+    clock.now += 5
+    await _tick(hass, entry)
+    clips = await hass.async_add_executor_job(recorder.store.clips)
+    assert [p["id"] for p in clips[0].meta["pets"]] == [8]

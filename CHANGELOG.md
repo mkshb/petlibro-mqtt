@@ -14,6 +14,10 @@
 
 ### Fixed
 
+- A recording no longer takes the cat of an earlier visit: when the
+  device's verdict on the previous visit comes while the next one is
+  recorded (the cat came back quickly, or late messages after a reconnect),
+  it goes to the clip it belongs to, not to the running one.
 - Commands could run minutes after they were reported as failed: with
   QoS 1, MQTT keeps what it could not deliver and sends it after the
   broker connection is back. Commands (and relayed cloud messages) now go

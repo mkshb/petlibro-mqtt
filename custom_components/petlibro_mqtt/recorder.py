@@ -810,10 +810,11 @@ class Recorder:
             pet_id = payload.get("petId")
             if not _pet_id(pet_id):
                 return
-            if recording is not None:
+            start_ms = payload.get("startTime")
+            if recording is not None and _visit_in_recording(start_ms, recording):
                 recording.pet_ids.add(pet_id)
             elif (last := self._recent()) is not None and _visit_in_clip(
-                payload.get("startTime"), last.clip
+                start_ms, last.clip
             ):
                 pet = {"id": pet_id, "name": self._pet_name(pet_id)}
                 pets = [
@@ -848,6 +849,18 @@ class Recorder:
             recording.weight_scale.extend(
                 grams for stamp, grams in scale_samples(payload) if stamp >= since
             )
+
+
+def _visit_in_recording(start_ms: Any, recording: _Recording) -> bool:
+    """True if a visit that started at `start_ms` belongs to the running clip.
+
+    The verdict on an earlier visit can come while the next one is recorded
+    (the cat came back quickly, or late messages after a reconnect).
+    """
+    if not isinstance(start_ms, int) or isinstance(start_ms, bool):
+        return False
+    started = datetime.fromtimestamp(start_ms / 1000, tz=recording.start.tzinfo)
+    return started >= recording.start - timedelta(seconds=5)
 
 
 def _visit_in_clip(start_ms: Any, clip: Clip) -> bool:
