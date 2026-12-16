@@ -78,7 +78,9 @@ REPORT_INTERVAL = 0.1  # native receive-report gate
 MAINTENANCE_INTERVAL = 0.02
 ALIVE_INTERVAL = 1.5
 # Waits during the handshake; the search and knock answers are optional.
-LAN_SEARCH_WAIT = 1.0
+# The PLLB001 camera never answers the search but answers the knock within
+# milliseconds, so a long search wait only delays every session.
+LAN_SEARCH_WAIT = 0.05
 KNOCK_WAIT = 1.5
 LOGIN_WAIT = 3.0
 RESET_WAIT = 3.0

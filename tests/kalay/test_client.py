@@ -72,8 +72,11 @@ def _camera_reliable(seq: int, family: int, body: bytes) -> bytes:
 class FakeCamera(asyncio.DatagramProtocol):
     """Answers like a PETLIBRO camera, with configurable misbehaviour."""
 
-    def __init__(self, *, accept_login=True, reverse=False, drop_index=None) -> None:
+    def __init__(
+        self, *, accept_login=True, reverse=False, drop_index=None, answer_search=True
+    ) -> None:
         self.accept_login = accept_login
+        self.answer_search = answer_search
         self.reverse = reverse
         self.drop_index = drop_index
         self.transport: asyncio.DatagramTransport | None = None
@@ -92,6 +95,8 @@ class FakeCamera(asyncio.DatagramProtocol):
         packet = reverse_transcode(data)
         kind = struct.unpack_from("<H", packet, 8)[0]
         if kind == MSG_LAN_SEARCH3:
+            if not self.answer_search:
+                return
             reply = bytearray(24)
             reply[0:4] = b"\x04\x02\x1b\x02"
             struct.pack_into("<H", reply, 8, MSG_LAN_SEARCH_R)
@@ -200,6 +205,29 @@ async def test_fetch_keyframe() -> None:
     assert CONTROL_RECEIVE_RESET in camera.ops
     assert camera.ops[-1] == IOCTL_STOP
     assert camera.reports
+
+
+async def test_silent_search_does_not_delay_the_session() -> None:
+    # The real camera never answers the LAN search; the session must not
+    # wait long for it (it waited a full second before).
+    camera = FakeCamera(answer_search=False)
+    loop = asyncio.get_running_loop()
+    transport, _ = await loop.create_datagram_endpoint(
+        lambda: camera, local_addr=("127.0.0.1", 0)
+    )
+    port = transport.get_extra_info("sockname")[1]
+    try:
+        with patch.object(kalay_client, "KNOCK_WAIT", 0.05):
+            started = loop.time()
+            keyframe = await KalayClient("127.0.0.1", UID, port).async_fetch_keyframe(
+                5.0
+            )
+            elapsed = loop.time() - started
+    finally:
+        await asyncio.sleep(0.05)
+        transport.close()
+    assert keyframe == KEYFRAME
+    assert elapsed < 0.5
 
 
 async def test_fragments_out_of_order() -> None:

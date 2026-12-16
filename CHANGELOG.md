@@ -12,6 +12,10 @@
 
 ### Improved
 
+- Live view, camera picture and recordings start about one second sooner:
+  the camera connection no longer waits a full second for an answer to its
+  LAN search, which the camera never sends. Measured on a PLLB001: first
+  key frame after about 1 s instead of 2 s.
 - Faster with large video archives, above all on a NAS: the folder size is
   counted at most every 5 minutes (and after every change) instead of on
   every list request, and the pet card's request reads only as many days
