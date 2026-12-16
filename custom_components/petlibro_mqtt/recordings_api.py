@@ -15,11 +15,14 @@ from typing import Any
 from aiohttp import web
 import voluptuous as vol
 
+from homeassistant.auth.models import User
+from homeassistant.auth.permissions.const import POLICY_READ
 from homeassistant.components import websocket_api
-from homeassistant.components.http import HomeAssistantView
+from homeassistant.components.http import KEY_HASS_USER, HomeAssistantView
 from homeassistant.components.http.auth import async_sign_path
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.http import KEY_HASS
 
 from .const import DOMAIN
@@ -41,6 +44,31 @@ def async_setup_recordings_api(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_delete)
     if hass.http is not None:
         hass.http.register_view(RecordingFileView())
+
+
+def may_read(hass: HomeAssistant, user: User | None, coordinator: Any) -> bool:
+    """True if `user` may see the device's recordings.
+
+    Camera footage follows the device's camera entity: a user without read
+    access to it (Home Assistant's entity permissions) sees no clips of the
+    device. Administrators see all.
+    """
+    if user is None:
+        return False
+    if user.is_admin:
+        return True
+    entities = [
+        entry
+        for entry in er.async_entries_for_device(
+            er.async_get(hass), coordinator.device_id
+        )
+        if entry.platform == DOMAIN
+    ]
+    cameras = [e.entity_id for e in entities if e.domain == "camera"]
+    return any(
+        user.permissions.check_entity(entity_id, POLICY_READ)
+        for entity_id in cameras or [e.entity_id for e in entities]
+    )
 
 
 def recorders(hass: HomeAssistant) -> dict[str, Any]:
@@ -147,7 +175,8 @@ async def ws_list(
     shown = {
         entry_id: coordinator
         for entry_id, coordinator in recorders(hass).items()
-        if not msg.get("device_id") or coordinator.device_id == msg["device_id"]
+        if (not msg.get("device_id") or coordinator.device_id == msg["device_id"])
+        and may_read(hass, connection.user, coordinator)
     }
     devices: list[dict[str, Any]] = []
     days: dict[str, int] = {}
@@ -240,6 +269,8 @@ class RecordingFileView(HomeAssistantView):
         coordinator = recorders(hass).get(entry_id)
         if coordinator is None or parts is None:
             return web.Response(status=HTTPStatus.NOT_FOUND)
+        if not may_read(hass, request.get(KEY_HASS_USER), coordinator):
+            return web.Response(status=HTTPStatus.FORBIDDEN)
         stem, ext = parts
         path: Path | None = await hass.async_add_executor_job(
             coordinator.recorder.store.readable, day, stem, ext

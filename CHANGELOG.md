@@ -4,6 +4,8 @@
 
 ### Security
 
+- The recordings list and the video and picture files are only given to
+  users who may read the device's camera entity (administrators always).
 - Diagnostics keep only numbers, true/false and text shaped like an enum,
   a time, a version or a list of numbers from the device state; any other
   text (a name, an address, a token, a field not known yet) is redacted.

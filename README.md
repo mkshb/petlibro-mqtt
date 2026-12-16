@@ -149,6 +149,13 @@ records a video of every visit, straight from the camera on your network:
   ends early with what was written instead of filling the memory; if
   writing fails, a repair notice stays until the next video was saved.
 - **Media browser** → *PETLIBRO* → device → day → visit.
+- **Who sees the videos**: in the visits and pet cards, users who may read
+  the device's camera entity (administrators always; others depending on
+  Home Assistant's user permissions). Only administrators can delete. The
+  links the cards get are signed for 12 hours and stop working when the
+  user logs out. The media browser does not check entity permissions (Home
+  Assistant gives it no user), so every user who can open it sees the
+  videos there.
 - Entities: *Recording* (on while recording), *Last recording* (when, with
   detections and pets as attributes) and the button *Record video* (30
   seconds, also with recording off: handy to try it out).

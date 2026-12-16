@@ -921,3 +921,39 @@ async def test_metadata_patches_do_not_lose_changes(
     (clip,) = await hass.async_add_executor_job(recorder.store.clips)
     assert clip.meta["pets"] == [{"id": 7, "name": "7"}]
     assert clip.meta["waste"] == 12.0
+
+
+async def test_recordings_follow_the_cameras_read_permission(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    tmp_path: Path,
+    hass_ws_client,
+    hass_client,
+    hass_read_only_user,
+    hass_read_only_access_token: str,
+) -> None:
+    await async_setup_component(hass, "http", {})
+    _make_clip(tmp_path, "2026-12-15", "080000", 10)
+    await _setup(hass, tmp_path, record=False)
+
+    async def listed() -> list[str]:
+        ws = await hass_ws_client(hass, access_token=hass_read_only_access_token)
+        await ws.send_json({"id": 1, "type": f"{DOMAIN}/recordings"})
+        result = (await ws.receive_json())["result"]
+        return [item["id"].split("/", 1)[1] for item in result["recordings"]]
+
+    # No read access to the device's camera: no clips, no files.
+    hass_read_only_user.mock_policy({"entities": {"entity_ids": {}}})
+    assert await listed() == []
+    admin = await hass_ws_client(hass)
+    await admin.send_json({"id": 1, "type": f"{DOMAIN}/recordings"})
+    item = (await admin.receive_json())["result"]["recordings"][0]
+    plain = item["video"].split("?")[0]
+    user_client = await hass_client(hass_read_only_access_token)
+    assert (await user_client.get(plain)).status == 403
+    # Read access to the camera: the clips are there.
+    hass_read_only_user.mock_policy(
+        {"entities": {"entity_ids": {"camera.luma_camera": True}}}
+    )
+    assert await listed() == ["2026-12-15/080000"]
+    assert (await user_client.get(plain)).status == 200
