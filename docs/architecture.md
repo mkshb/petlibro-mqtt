@@ -184,6 +184,16 @@ Lumas, two fountains):
 
 - One config entry per device (unique ID = serial number). Subscriptions,
   commands, saved state, repair issues and diagnostics are per entry.
+- MQTT QoS: Home Assistant subscribes to the device's topics with QoS 1, so a
+  short hiccup between Home Assistant and the broker loses no event (visits,
+  replies); the duplicates that QoS 1 can bring are dropped by the
+  deduplicator (topic plus whole payload). Everything Home Assistant sends
+  to the device (commands, state requests, time answers, relayed cloud
+  messages) goes with QoS 0: paho keeps QoS 1 messages it could not deliver
+  and sends them after a reconnect, so a command that was reported as
+  failed could otherwise run minutes later. The device's reply on
+  `service/post` is the acknowledgement; it must match the command's msgId
+  and command name. Without a broker connection nothing is sent.
 - Availability: entities with live values are unavailable while the device
   is offline, also right after a restart until the device was heard (it
   answers the state request within a second) and at once when the MQTT

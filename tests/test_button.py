@@ -326,3 +326,42 @@ async def test_stop_without_answer_is_forgotten(
     ):
         await coordinator.async_cancel()
     assert not coordinator.data._stop_requested
+
+
+async def test_commands_without_broker_are_not_queued(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, config_entry: MockConfigEntry
+) -> None:
+    """Not sent at all, so it cannot run after the broker is back."""
+    await _setup(hass, config_entry)
+    coordinator = config_entry.runtime_data
+    coordinator._async_mqtt_connection_changed(False)
+    mqtt_mock.async_publish.reset_mock()
+    with pytest.raises(HomeAssistantError) as err:
+        await coordinator.async_set({"enableSound": True})
+    assert err.value.translation_key == "broker_disconnected"
+    assert mqtt_mock.async_publish.call_count == 0
+
+
+async def test_commands_go_with_qos_0_and_replies_match_the_command(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, config_entry: MockConfigEntry
+) -> None:
+    await _setup(hass, config_entry)
+    coordinator = config_entry.runtime_data
+    sent = _device(hass, mqtt_mock, iter([0]))
+    original = mqtt_mock.async_publish.side_effect
+
+    async def publish(topic: str, payload: str, qos: int = 0, *args, **kwargs):
+        if qos != 0:
+            raise AssertionError(f"QoS {qos} for {topic}")
+        # A reply with the same msgId but for another command first: no match.
+        msg_id = json.loads(payload)["msgId"]
+        async_fire_mqtt_message(
+            hass,
+            SERVICE_POST,
+            json.dumps({"cmd": "ATTR_SET_SERVICE", "msgId": msg_id, "code": 1}),
+        )
+        await original(topic, payload, qos, *args, **kwargs)
+
+    mqtt_mock.async_publish.side_effect = publish
+    await coordinator.async_execute("CLEAN")
+    assert _actions(sent) == ["CLEAN"]

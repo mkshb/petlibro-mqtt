@@ -14,6 +14,12 @@
 
 ### Fixed
 
+- Commands could run minutes after they were reported as failed: with
+  QoS 1, MQTT keeps what it could not deliver and sends it after the
+  broker connection is back. Commands (and relayed cloud messages) now go
+  with QoS 0, the device's reply being the acknowledgement, and are not
+  sent at all without a broker connection. The device's messages are
+  subscribed with QoS 1. A reply counts only if it answers the same command.
 - Messages with unexpected types (a number where a list belongs, a list as
   an action, NaN or infinite numbers), payloads over 256 KB or nested too
   deep no longer raise in the MQTT callback; they are ignored, or the odd

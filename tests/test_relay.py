@@ -210,7 +210,8 @@ async def test_downlink_to_device(
         await hass.async_add_executor_job(connection.on_message, topic, payload)
     await hass.async_block_till_done()
     published = [call.args[:3] for call in mqtt_mock.async_publish.call_args_list]
-    assert published == [(NTP_SUB, payload, 1), (BROADCAST_SUB, payload, 1)]
+    # QoS 0: nothing the broker could not take now is sent after a reconnect.
+    assert published == [(NTP_SUB, payload, 0), (BROADCAST_SUB, payload, 0)]
 
 
 NTP_POST = f"dl/{MODEL}/{SERIAL}/device/ntp/post"

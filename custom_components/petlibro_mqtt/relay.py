@@ -280,8 +280,11 @@ class CloudRelay:
         return True
 
     async def _async_publish(self, topic: str, payload: bytes) -> None:
+        # QoS 0 like the integration's own commands (coordinator.py): an
+        # action the broker could not take now must not run after a
+        # reconnect.
         try:
-            await mqtt.async_publish(self.hass, topic, payload, qos=1)
+            await mqtt.async_publish(self.hass, topic, payload, qos=0)
         except HomeAssistantError as err:
             self.dropped_count += 1
             _LOGGER.debug("Could not relay %s to the device: %s", topic, err)

@@ -79,6 +79,15 @@ _MAX_EXTERNAL_SETS = 32
 # device drops its connection after about 30 s without one.
 TIME_ANSWER_FALLBACK = 5.0
 
+# QoS (docs/architecture.md, "MQTT QoS"): what the device sends is
+# subscribed with QoS 1, so a short hiccup between Home Assistant and the
+# broker loses no event (duplicates are dropped by the Deduplicator). What
+# Home Assistant sends goes with QoS 0: paho keeps QoS 1 messages it could
+# not deliver and sends them after a reconnect, so a command the user saw
+# fail could run minutes later. The device's reply is the acknowledgement.
+SUBSCRIBE_QOS = 1
+PUBLISH_QOS = 0
+
 _LOGGER = logging.getLogger(__name__)
 
 type PetlibroConfigEntry = ConfigEntry[PetlibroCoordinator]
@@ -116,6 +125,7 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
         self._live = False
         self._mqtt_connected = True
         self._bad_message_logged: dict[str | None, datetime] = {}
+        self._pending_cmd: dict[str, str] = {}
         # One start action at a time; stops never wait for it.
         self._start_lock = asyncio.Lock()
         self._external_sets: OrderedDict[str, dict[str, Any]] = OrderedDict()
@@ -213,6 +223,7 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
                 self.hass,
                 device_uplink_filter(self.model.model, self.serial),
                 self._async_message_received,
+                qos=SUBSCRIBE_QOS,
             )
         )
         # Commands to the device (from the cloud, i.e. the app): settings
@@ -223,6 +234,7 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
                 self.hass,
                 device_topic(self.model.model, self.serial, "service", Direction.CLOUD),
                 self._async_message_received,
+                qos=SUBSCRIBE_QOS,
             )
         )
         self._unsubscribe.append(
@@ -268,10 +280,19 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
         Raises HomeAssistantError if the device does not answer in time.
         A rejection (code != 0) is returned, not raised.
         """
+        if not self._mqtt_connected:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="broker_disconnected",
+                translation_placeholders={"command": _describe(command)},
+            )
         future: asyncio.Future[Reply] = self.hass.loop.create_future()
         self._pending[command.msg_id] = future
+        self._pending_cmd[command.msg_id] = command.cmd
         try:
-            await mqtt.async_publish(self.hass, command.topic, command.encode(), qos=1)
+            await mqtt.async_publish(
+                self.hass, command.topic, command.encode(), qos=PUBLISH_QOS
+            )
             async with asyncio.timeout(COMMAND_TIMEOUT):
                 reply = await future
         except TimeoutError as err:
@@ -282,6 +303,7 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
             ) from err
         finally:
             self._pending.pop(command.msg_id, None)
+            self._pending_cmd.pop(command.msg_id, None)
         _LOGGER.debug("%s answered with code %s", _describe(command), reply.code)
         return reply
 
@@ -429,7 +451,9 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
 
     async def _async_publish(self, command: Command) -> None:
         try:
-            await mqtt.async_publish(self.hass, command.topic, command.encode(), qos=1)
+            await mqtt.async_publish(
+                self.hass, command.topic, command.encode(), qos=PUBLISH_QOS
+            )
         except HomeAssistantError as err:
             _LOGGER.debug("Could not send %s: %s", command.cmd, err)
 
@@ -507,6 +531,9 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
         # Only the first reply to a command counts (see parse_reply).
         if (
             (reply := parse_reply(message))
+            # Matched by msgId and command: a reply to something else with
+            # the same msgId (e.g. a cloud command) does not count.
+            and self._pending_cmd.get(reply.msg_id) in (reply.cmd, None)
             and (future := self._pending.pop(reply.msg_id, None))
             and not future.done()
         ):

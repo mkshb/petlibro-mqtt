@@ -401,6 +401,9 @@
     },
     "command_pending": {
       "message": "Nicht gestartet: Eine andere Aktion wartet noch auf die Antwort des Geräts."
+    },
+    "broker_disconnected": {
+      "message": "{command} wurde nicht gesendet: Home Assistant ist nicht mit dem MQTT-Broker verbunden."
     }
   },
   "options": {
