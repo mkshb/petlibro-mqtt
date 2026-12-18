@@ -29,6 +29,7 @@ const ROLES = {
   cleaning: ["sensor", "cleaning_due"],
   cleaningInterval: ["number", "cleaning_interval"],
   cleaningReset: ["button", "cleaning_reset"],
+  calibrate: ["button", "calibrate_scale"],
   pumpMode: ["select", "pump_mode"],
   lightMode: ["select", "light_mode"],
   lightStart: ["time", "light_start"],
@@ -53,7 +54,7 @@ const EN = {
   cfgDevice: "Device", cfgName: "Name (optional)", cfgImage: "Picture URL (optional)",
   gPump: "Pump", gLight: "Light", gDevice: "Device",
   mode: "Mode", enabled: "Enabled", hours: "Hours", start: "Start", end: "End",
-  filterChange: "Filter change", every: "every",
+  filterChange: "Filter change", every: "every", calibrate: "Calibrate", liftFirst: "Lift the water container off the scale first",
   low: "low", tooLow: "too low", noWater: "Too little water, pump off", reset: "Reset",
 };
 type Text = Record<keyof typeof EN, string>;
@@ -68,7 +69,7 @@ const DE: Text = {
   cfgDevice: "Gerät", cfgName: "Name (optional)", cfgImage: "Bild-URL (optional)",
   gPump: "Pumpe", gLight: "Licht", gDevice: "Gerät",
   mode: "Modus", enabled: "Aktiv", hours: "Zeitraum", start: "Beginn", end: "Ende",
-  filterChange: "Filterwechsel", every: "alle",
+  filterChange: "Filterwechsel", every: "alle", calibrate: "Kalibrieren", liftFirst: "Erst den Wasserbehälter von der Waage nehmen",
   low: "wenig", tooLow: "zu wenig", noWater: "Zu wenig Wasser, Pumpe aus", reset: "Zurücksetzen",
 };
 const TEXT = { en: EN as Text, de: DE };
@@ -99,6 +100,7 @@ const GROUPS: Group[] = [
     ["filterLight", "toggle"],
     ["filterInterval", "interval", undefined, "filterChange"],
     ["cleaningInterval", "interval", undefined, "cleaning"],
+    ["calibrate", "press"],
   ]],
 ];
 
@@ -267,11 +269,14 @@ class PetlibroMqttFountainCard extends HTMLElement implements States {
 
   // A button's state is when it was last pressed: unknown until then. One
   // that sends to the fountain is unavailable while it is offline.
+  // Calibrating needs the container off the scale, as in the app.
   private _press(role: Role): string {
     const s = this._st(role);
     if (!s) return "";
-    const usable = s.state !== "unavailable";
-    return `<button class="press" data-press="${role}" aria-label="${esc(this._name(role))}" ${usable ? "" : "disabled"}>${esc(this._t.reset)}</button>`;
+    const calibrate = role === "calibrate";
+    const usable = s.state !== "unavailable" && (!calibrate || this._flag("removed") === true);
+    const hint = calibrate && !usable ? ` title="${esc(this._t.liftFirst)}"` : "";
+    return `<button class="press" data-press="${role}" aria-label="${esc(this._name(role))}"${hint} ${usable ? "" : "disabled"}>${esc(calibrate ? this._t.calibrate : this._t.reset)}</button>`;
   }
 
   private _row(role: Role, kind: Kind, short?: TextKey): string {

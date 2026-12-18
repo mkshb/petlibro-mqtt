@@ -22,8 +22,10 @@ from homeassistant.const import (
     UnitOfMass,
     UnitOfTime,
 )
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
+from ..const import DOMAIN
 from ..descriptions import (
     ModelDefinition,
     PetlibroBinarySensorDescription,
@@ -212,6 +214,24 @@ def _ms(moment: datetime) -> int:
     return int(moment.timestamp()) * 1000
 
 
+# Scale calibration as the app sends it, with the container lifted. The
+# fountain answers code 0, then 3001, then 3003 with its new zero point.
+CMD_CALIBRATE = "WEIGHT_CLR_SERVICE"
+_CALIBRATE_FIELDS = {"threshold": 550}
+
+
+async def _calibrate_scale(coordinator: PetlibroCoordinator) -> None:
+    if coordinator.data.water.container_removed is not True:
+        raise HomeAssistantError(
+            translation_domain=DOMAIN, translation_key="calibrate_container_on"
+        )
+    await coordinator.async_command(CMD_CALIBRATE, dict(_CALIBRATE_FIELDS))
+
+
+def _restart_attributes(state: DeviceState) -> dict[str, Any]:
+    return {"reason": state.restart_reason}
+
+
 async def _reset_filter(coordinator: PetlibroCoordinator) -> None:
     days = _interval(coordinator, FILTER_INTERVAL, _FILTER_DAYS_DEFAULT)
     reminder = filter_reminder_from(dt_util.now().date(), days)
@@ -383,6 +403,15 @@ SENSORS: tuple[PetlibroSensorDescription, ...] = (
         available_offline=True,
     ),
     PetlibroSensorDescription(
+        key="last_restart",
+        translation_key="last_restart",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda state: _ms_to_datetime(state.last_start),
+        attributes_fn=_restart_attributes,
+        available_offline=True,
+    ),
+    PetlibroSensorDescription(
         key="wifi_signal",
         translation_key="wifi_signal",
         device_class=SensorDeviceClass.SIGNAL_STRENGTH,
@@ -417,6 +446,12 @@ BINARY_SENSORS: tuple[PetlibroBinarySensorDescription, ...] = (
 )
 
 BUTTONS: tuple[PetlibroButtonDescription, ...] = (
+    PetlibroButtonDescription(
+        key="calibrate_scale",
+        translation_key="calibrate_scale",
+        entity_category=EntityCategory.CONFIG,
+        press_fn=_calibrate_scale,
+    ),
     PetlibroButtonDescription(
         key="filter_reset",
         translation_key="filter_reset",

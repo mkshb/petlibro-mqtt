@@ -1,6 +1,6 @@
 """Dockstream 2 Cordless fountain (PLWF116), replayed from captures."""
 
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 import json
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -35,9 +35,13 @@ from homeassistant.const import (
     STATE_UNKNOWN,
 )
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 
 from custom_components.petlibro_mqtt.const import CONF_MODEL, CONF_SERIAL, DOMAIN
+from custom_components.petlibro_mqtt.diagnostics import (
+    async_get_config_entry_diagnostics,
+)
 from custom_components.petlibro_mqtt.models import plwf116
 from custom_components.petlibro_mqtt.protocol import DeviceState
 from tests.fake_device import answer_commands, commands
@@ -461,6 +465,79 @@ async def test_cleaning_reminder(
     await hass.async_block_till_done()
     assert _state(hass, due) == "2026-12-31T23:00:00+00:00"
     assert _state(hass, "number.dockstream_cleaning_interval") == "14"
+
+
+async def test_last_restart(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory
+) -> None:
+    """The first start event of a boot counts: 0.3.62 sends a second one
+    with "other" right after it, before the first heartbeat."""
+    freezer.move_to("2026-12-16 18:00:00+00:00")
+    entry = _entry(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    for ts, topic, payload in load_capture(FIXTURE_FOUNTAIN_UPDATE):
+        freezer.move_to(datetime.fromtimestamp(ts, UTC))
+        async_fire_mqtt_message(hass, topic, payload)
+        await hass.async_block_till_done()
+    restart = hass.states.get("sensor.dockstream_last_restart")
+    assert restart is not None
+    # The last boot arrived at 19:33:02 local time (its own ts is 2.7 min
+    # earlier, before the clock was set).
+    assert restart.state == "2026-12-16T18:33:02+00:00"
+    assert restart.attributes["reason"] == "powerCycle:0x80000"
+
+
+async def test_a_boot_after_heartbeats_counts_on_its_own(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient
+) -> None:
+    await _setup(hass)
+    # The first capture's last boot: "other", after earlier boots with
+    # heartbeats in between.
+    restart = hass.states.get("sensor.dockstream_last_restart")
+    assert restart is not None
+    assert restart.attributes["reason"] == "other"
+
+
+async def test_calibrate_scale(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient
+) -> None:
+    """Only with the container lifted, as in the app."""
+    await _setup(hass)
+    sent = answer_commands(hass, mqtt_mock, iter([0, 1]), SERVICE_POST)
+    button = {ATTR_ENTITY_ID: "button.dockstream_calibrate_scale"}
+    with pytest.raises(HomeAssistantError) as err:
+        await hass.services.async_call(
+            BUTTON_DOMAIN, SERVICE_PRESS, button, blocking=True
+        )
+    assert err.value.translation_key == "calibrate_container_on"
+    assert commands(sent, "WEIGHT_CLR_SERVICE") == []
+
+    async_fire_mqtt_message(hass, EVENT_POST, _scale(0, 1797450000000))
+    await hass.async_block_till_done()
+    await hass.services.async_call(BUTTON_DOMAIN, SERVICE_PRESS, button, blocking=True)
+    assert commands(sent, "WEIGHT_CLR_SERVICE") == [{"threshold": 550}]
+
+    # Refused: said so.
+    with pytest.raises(HomeAssistantError) as err:
+        await hass.services.async_call(
+            BUTTON_DOMAIN, SERVICE_PRESS, button, blocking=True
+        )
+    assert err.value.translation_key == "command_rejected"
+
+
+async def test_network_errors_in_the_diagnostics(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient
+) -> None:
+    """What went wrong while the fountain was away, newest 20."""
+    entry = await _setup(hass)
+    diagnostics = await async_get_config_entry_diagnostics(hass, entry)
+    log = diagnostics["device_log"]
+    assert len(log) == 20
+    assert {entry["type"] for entry in log} == {"NET_CONNECT_ERR"}
+    assert {entry["event"] for entry in log} >= {"WIFI_CONNECT_ERR"}
+    assert all(entry["time"].startswith("2026-12-16T") for entry in log)
+    assert FOUNTAIN_SERIAL not in repr(diagnostics)
 
 
 async def test_pump_is_inverted(

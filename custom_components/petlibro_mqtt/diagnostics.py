@@ -110,6 +110,7 @@ async def async_get_config_entry_diagnostics(
         if coordinator.relay
         else None,
         "recording": _recording(coordinator),
+        "device_log": list(coordinator.device_log),
         "state": _state(coordinator),
     }
 

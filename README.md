@@ -62,9 +62,10 @@ For the Dockstream 2 Cordless:
   low, or too low with the pump stopped, as its light shows), weight on the
   scale, water container removed, battery level and state, power supply
   (dock or battery), when the radar last saw a pet, filter replacement,
-  Wi-Fi signal.
+  Wi-Fi signal, last restart and why (taken off the dock restarts it).
 - **Settings**: pump on/off, pump mode (continuous or pet-sensing flow),
   light, light hours and window, filter reminder light, low-water threshold.
+- **Scale calibration**, as in the app: with the water container lifted.
 - **Filter**: when the filter is due, a reset after a filter change and
   the interval (1 to 60 days, kept in Home Assistant; set it to the app's
   value). A reset in the app reaches Home Assistant; a reset in Home
@@ -300,7 +301,7 @@ title: Litter box         # optional
 ### Fountain card
 
 <p>
-  <img src="docs/images/fountain-card.png" alt="The fountain card in the light theme: pump state, water, battery, filter and cleaning, pump and light switches, pump mode, light hours, low-water threshold, filter and cleaning settings" width="340">
+  <img src="docs/images/fountain-card.png" alt="The fountain card in the light theme: pump state, water, battery, filter and cleaning, pump and light switches, pump mode, light hours, low-water threshold, filter and cleaning settings and the scale calibration" width="340">
   <img src="docs/images/fountain-card-dark.png" alt="The fountain card in the dark theme, on battery, with low water" width="340">
 </p>
 
@@ -312,8 +313,9 @@ water container removed, offline) and *On battery* while the fountain is off
 its dock, or *Too little water, pump off*; then when the radar last saw a
 pet, the water, battery, filter and cleaning; pump and light as switches
 (filled while on); below the pump mode, the light hours with start and end,
-the low-water threshold, the filter reminder light, and for filter and
-cleaning the interval with its reset in one row.
+the low-water threshold, the filter reminder light, for filter and cleaning
+the interval with its reset in one row, and the scale calibration (usable
+while the container is off the scale).
 
 The water tile shows grams of water without the container, as the fountain
 counts them, and turns into a warning with *low* or *too low* like the
@@ -442,11 +444,10 @@ actions:
 - Tested with one Luma on firmware 1.0.21 and Home Assistant Container. Not
   yet tested on Home Assistant OS or with several Lumas at once.
 - The Dockstream 2 Cordless was tested on one fountain on firmware 0.3.29
-  and 0.3.62, with captures of the app; the integration itself has not run
-  against the fountain yet. No drink counting yet: the fountain sends no
-  drink event, only its scale and radar. On battery it reports the scale
-  only after the radar saw something. Scale calibration is left to the app
-  for now.
+  and 0.3.62, with captures of the app and with the integration itself. No
+  drink counting yet: the fountain sends no drink event, only its scale and
+  radar. On battery it reports the scale only after the radar saw
+  something.
 - The network guide was checked on UniFi only. The other router recipes
   follow the vendors' documentation.
 

@@ -54,6 +54,7 @@ from .protocol import (
     TimeAnswers,
     attr_get,
     attr_set,
+    build_command,
     config_from_sync,
     device_topic,
     device_uplink_filter,
@@ -74,6 +75,8 @@ if TYPE_CHECKING:
 # Settings sent by others (the app through the cloud), waiting for the
 # device's reply. Replies come within a second; keep only a few.
 _MAX_EXTERNAL_SETS = 32
+# Network errors the device reported, kept for the diagnostics.
+DEVICE_LOG_SIZE = 20
 
 # With the relay connected the cloud answers the time request (0.1-0.3 s in
 # the captures). Without its answer by then, the integration answers; the
@@ -117,6 +120,8 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
         self.local_settings: dict[str, Any] = {}
         self._online = False
         self._dedup = Deduplicator()
+        # The newest network errors the device reported (diagnostics).
+        self.device_log: deque[dict[str, Any]] = deque(maxlen=DEVICE_LOG_SIZE)
         self._store: Store[dict[str, Any]] = Store(
             hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}"
         )
@@ -354,6 +359,13 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
         if not reply.ok:
             raise _rejected(command, reply)
 
+    async def async_command(self, cmd: str, fields: dict[str, Any]) -> None:
+        """Send any other command and raise unless the device accepts it."""
+        command = build_command(self.model.model, self.serial, cmd, fields)
+        reply = await self.async_send(command)
+        if not reply.ok:
+            raise _rejected(command, reply)
+
     async def async_set(self, fields: dict[str, Any]) -> None:
         """Change settings, then read the full state back.
 
@@ -567,6 +579,8 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
             future.set_result(reply)
         external = self._external_sets.pop(reply.msg_id, None) if reply else None
         firmware = self.data.firmware
+        if message.cmd == "DEVICE_LOG_REPORT_EVENT":
+            self._async_note_device_log(message.payload)
         try:
             changed = self.data.apply(message)
         except Exception:  # noqa: BLE001 - one odd message must not stop the rest
@@ -620,6 +634,34 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
         heard = max(self.last_seen or self._started_at, self._started_at)
         if dt_util.utcnow() - heard > SILENT_AFTER:
             self._async_set_silent_issue(True)
+
+    @callback
+    def _async_note_device_log(self, payload: dict[str, Any]) -> None:
+        """Keep the network errors the device reports after a reconnect.
+
+        The fountain sends DEVICE_LOG_REPORT_EVENT with what went wrong while
+        it was away (NET_CONNECT_ERR: WIFI_CONNECT_ERR, MQTT_WAIT_WIFI_ERR
+        with a reason code). Shown in the diagnostics.
+        """
+        logs = payload.get("logs")
+        if not isinstance(logs, list):
+            return
+        for entry in logs:
+            if not isinstance(entry, dict):
+                continue
+            content = entry.get("content")
+            content = content if isinstance(content, dict) else {}
+            at = entry.get("time")
+            note = {
+                "time": dt_util.utc_from_timestamp(at / 1000).isoformat()
+                if isinstance(at, int) and at > 0
+                else None,
+                "type": entry.get("type"),
+                "event": content.get("type"),
+                "reason": content.get("reason"),
+            }
+            self.device_log.append(note)
+            _LOGGER.debug("%s reported %s", self.display_name, note)
 
     @callback
     def _async_set_silent_issue(self, silent: bool) -> None:

@@ -25,6 +25,7 @@ function hassWithFountain() {
   add("sensor.dockstream_cleaning_due", iso(NOW + 20.5 * 86400e3), "cleaning_due");
   add("number.dockstream_cleaning_interval", "7", "cleaning_interval", { min: 1, max: 60, step: 1, unit_of_measurement: "d" });
   add("button.dockstream_cleaning_reset", "unknown", "cleaning_reset");
+  add("button.dockstream_calibrate", "unknown", "calibrate_scale", { friendly_name: "Dockstream Calibrate scale" });
   add("switch.dockstream_pump", "on", "pump");
   add("switch.dockstream_light", "off", "light");
   add("switch.dockstream_filter_reminder", "on", "filter_reminder");
@@ -118,6 +119,20 @@ test("water low and too low, as the fountain's light", async () => {
   assert.equal(texts(card, ".tile .tvalue")[0], "Removed");
 });
 
+test("calibrating only with the container lifted", async () => {
+  const window = loadCard("fountain");
+  let hass = hassWithFountain();
+  const card = await mount(window, "fountain", {}, hass);
+  const button = () => $(card, '[data-press="calibrate"]');
+  assert.equal(button().textContent, "Calibrate");
+  assert.equal(button().disabled, true);
+  assert.equal(button().getAttribute("title"), "Lift the water container off the scale first");
+  card.hass = hass = hass.set("binary_sensor.dockstream_container", "on");
+  assert.equal(button().disabled, false);
+  button().click();
+  assert.deepEqual(plain(hass.calls), [["button", "press", { entity_id: "button.dockstream_calibrate" }]]);
+});
+
 test("a cleaning due within a week warns", async () => {
   const window = loadCard("fountain");
   const hass = hassWithFountain().set("sensor.dockstream_cleaning_due", iso(NOW - 1.5 * 86400e3));
@@ -151,8 +166,8 @@ test("low water threshold, filter and cleaning", async () => {
   assert.equal(reset.disabled, false);
   // Interval and reset in one row each.
   assert.deepEqual(
-    texts(card, ".row .rlabel").slice(-2),
-    ["Filter change", "Cleaning"],
+    texts(card, ".row .rlabel").slice(-3),
+    ["Filter change", "Cleaning", "Calibrate scale"],
   );
   assert.ok(reset.closest(".row").querySelector('[data-number="filterInterval"]'));
   assert.ok($(card, '[data-press="cleaningReset"]').closest(".row").querySelector('[data-number="cleaningInterval"]'));

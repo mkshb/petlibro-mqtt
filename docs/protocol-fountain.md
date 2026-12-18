@@ -41,7 +41,16 @@ what is written there matched this fountain except where noted below.
   `restartReason` `powerCycle` (0.3.29) or `powerCycle:0x80000` (0.3.62).
   Scale samples it had not sent yet are lost.
 - Firmware 0.3.62 sends two `DEVICE_START_EVENT`s per boot, the second with
-  `restartReason` `other:0x80000`.
+  `restartReason` `other:0x80000`, within a second and before the first
+  `HEARTBEAT`. The first one's own `ts` can be minutes early (109 and 161 s
+  seen), before the clock is set. The integration takes the first reason of
+  a boot and the time the event arrived.
+- After connecting it sends `DEVICE_LOG_REPORT_EVENT` with what went wrong
+  while it was away: `logs` of `{"type": "NET_CONNECT_ERR", "content":
+  {"type": "WIFI_CONNECT_ERR", "reason": 11}, "time": <ms>}` (also
+  `MQTT_WAIT_WIFI_ERR`, `WIFI_EVENT`; 29 entries after the first connect,
+  an empty list later). The integration keeps the newest 20 for its
+  diagnostics.
 
 ## State
 
@@ -182,7 +191,8 @@ app sends related fields along:
   keeps it and the due date in the cloud. The integration keeps its own
   cleaning reminder.
 
-Scale calibration (0.3.62): with the container lifted the app sends
+Scale calibration (0.3.62, also the integration's button): with the
+container lifted the app sends
 `WEIGHT_CLR_SERVICE` with `threshold` 550. The fountain answers three times
 with the same `msgId`: `code` 0, `code` 3001, then `code` 3003 with `msg`
 `zero_standar_bcd:<number>` (8759992, two days later 8760426). The scale

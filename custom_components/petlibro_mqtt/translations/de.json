@@ -187,6 +187,9 @@
       },
       "cleaning_due": {
         "name": "Reinigung fällig"
+      },
+      "last_restart": {
+        "name": "Letzter Neustart"
       }
     },
     "binary_sensor": {
@@ -268,6 +271,9 @@
       },
       "cleaning_reset": {
         "name": "Reinigung zurücksetzen"
+      },
+      "calibrate_scale": {
+        "name": "Waage kalibrieren"
       }
     },
     "switch": {
@@ -498,6 +504,9 @@
     },
     "broker_disconnected": {
       "message": "{command} wurde nicht gesendet: Home Assistant ist nicht mit dem MQTT-Broker verbunden."
+    },
+    "calibrate_container_on": {
+      "message": "Erst den Wasserbehälter von der Waage nehmen, dann kalibrieren."
     }
   },
   "options": {

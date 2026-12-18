@@ -100,6 +100,10 @@ class DeviceState:
     # TUTK UID of the device's camera, from DEVICE_START_EVENT (boot only).
     camera_uid: str | None = None
     rssi: int | None = None
+    # The last boot (DEVICE_START_EVENT): when, and why (restartReason, e.g.
+    # "powerCycle" when the fountain was taken off its dock).
+    last_start: int | None = None  # ms since epoch
+    restart_reason: str | None = None
     low_litter: bool | None = None
     last_action: str | None = None
     last_action_end: int | None = None  # ms since epoch
@@ -149,6 +153,8 @@ class DeviceState:
     # messages that come late. Not saved: after a restart all values may be
     # replaced.
     _field_ts: dict[str, int] = field(default_factory=dict, repr=False, compare=False)
+    # A start event arrived and no heartbeat since: the same boot.
+    _booting: bool = field(default=False, repr=False, compare=False)
     _paused_since: float | None = field(default=None, repr=False, compare=False)
     # Set when an operation was stopped mid-run, until the grace period ends.
     _stopped_at: float | None = field(default=None, repr=False, compare=False)
@@ -288,7 +294,9 @@ class DeviceState:
                 uid = payload.get("uuid")
                 if isinstance(uid, str) and len(uid) == 20 and uid.isalnum():
                     self.camera_uid = uid
+                self._apply_start(payload)
             case "HEARTBEAT":
+                self._booting = False
                 if isinstance(payload.get("rssi"), int):
                     self.rssi = payload["rssi"]
             case "LOW_LITTER_STATE":
@@ -550,6 +558,21 @@ class DeviceState:
         if isinstance(at_ms, int):
             self.last_action_end = at_ms
 
+    def _apply_start(self, payload: dict[str, Any]) -> None:
+        """Note the boot, at the time it arrived: the first event's own ts can
+        be minutes off, before the device's clock is set.
+
+        Firmware 0.3.62 of the fountain sends two start events per boot
+        ("powerCycle:0x80000", then "other:0x80000"), both before the first
+        heartbeat: the first one's reason counts.
+        """
+        if self._booting:
+            return
+        self._booting = True
+        self.last_start = int(self.wall_clock() * 1000)
+        reason = payload.get("restartReason")
+        self.restart_reason = reason if isinstance(reason, str) else None
+
     def _fingerprint(self) -> tuple[Any, ...]:
         return (
             repr(sorted(self.attributes.items())),
@@ -557,6 +580,8 @@ class DeviceState:
             self.hardware,
             self.camera_uid,
             self.rssi,
+            self.last_start,
+            self.restart_reason,
             self.low_litter,
             self.last_action,
             self.last_action_end,
@@ -574,6 +599,8 @@ class DeviceState:
             "firmware": self.firmware,
             "hardware": self.hardware,
             "camera_uid": self.camera_uid,
+            "last_start": self.last_start,
+            "restart_reason": self.restart_reason,
             "low_litter": self.low_litter,
             "last_action": self.last_action,
             "last_action_end": self.last_action_end,
@@ -595,6 +622,10 @@ class DeviceState:
             firmware=data.get("firmware"),
             hardware=data.get("hardware"),
             camera_uid=data.get("camera_uid"),
+            last_start=_int_or_none(data.get("last_start")),
+            restart_reason=data.get("restart_reason")
+            if isinstance(data.get("restart_reason"), str)
+            else None,
             low_litter=data.get("low_litter"),
             last_action=data.get("last_action"),
             last_action_end=data.get("last_action_end"),
@@ -637,3 +668,7 @@ def _deep_merge(target: dict[str, Any], source: dict[str, Any]) -> None:
 
 def _str_or(value: Any, default: str | None) -> str | None:
     return value if isinstance(value, str) and value else default
+
+
+def _int_or_none(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None

@@ -17,7 +17,7 @@ from tests.replay import MODEL, SERIAL, device_messages
 SERVICE_POST = f"dl/{MODEL}/{SERIAL}/device/service/post"
 EVENT_POST = f"dl/{MODEL}/{SERIAL}/device/event/post"
 SERVICE_SUB = f"dl/{MODEL}/{SERIAL}/device/service/sub"
-ANSWERED = ("DEVICE_EXECUTE_SERVICE", "ATTR_SET_SERVICE")
+ANSWERED = ("DEVICE_EXECUTE_SERVICE", "ATTR_SET_SERVICE", "WEIGHT_CLR_SERVICE")
 
 
 def answer_commands(

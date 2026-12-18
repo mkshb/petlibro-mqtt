@@ -94,6 +94,7 @@ var ROLES = {
   cleaning: ["sensor", "cleaning_due"],
   cleaningInterval: ["number", "cleaning_interval"],
   cleaningReset: ["button", "cleaning_reset"],
+  calibrate: ["button", "calibrate_scale"],
   pumpMode: ["select", "pump_mode"],
   lightMode: ["select", "light_mode"],
   lightStart: ["time", "light_start"],
@@ -139,6 +140,8 @@ var EN = {
   end: "End",
   filterChange: "Filter change",
   every: "every",
+  calibrate: "Calibrate",
+  liftFirst: "Lift the water container off the scale first",
   low: "low",
   tooLow: "too low",
   noWater: "Too little water, pump off",
@@ -181,6 +184,8 @@ var DE = {
   end: "Ende",
   filterChange: "Filterwechsel",
   every: "alle",
+  calibrate: "Kalibrieren",
+  liftFirst: "Erst den Wasserbehälter von der Waage nehmen",
   low: "wenig",
   tooLow: "zu wenig",
   noWater: "Zu wenig Wasser, Pumpe aus",
@@ -202,7 +207,8 @@ var GROUPS = [
     ["lowWater", "number"],
     ["filterLight", "toggle"],
     ["filterInterval", "interval", void 0, "filterChange"],
-    ["cleaningInterval", "interval", void 0, "cleaning"]
+    ["cleaningInterval", "interval", void 0, "cleaning"],
+    ["calibrate", "press"]
   ]]
 ];
 var domainOf = (entityId) => String(entityId || "").split(".")[0] ?? "";
@@ -341,11 +347,14 @@ var PetlibroMqttFountainCard = class extends HTMLElement {
   }
   // A button's state is when it was last pressed: unknown until then. One
   // that sends to the fountain is unavailable while it is offline.
+  // Calibrating needs the container off the scale, as in the app.
   _press(role) {
     const s = this._st(role);
     if (!s) return "";
-    const usable = s.state !== "unavailable";
-    return `<button class="press" data-press="${role}" aria-label="${esc(this._name(role))}" ${usable ? "" : "disabled"}>${esc(this._t.reset)}</button>`;
+    const calibrate = role === "calibrate";
+    const usable = s.state !== "unavailable" && (!calibrate || this._flag("removed") === true);
+    const hint = calibrate && !usable ? ` title="${esc(this._t.liftFirst)}"` : "";
+    return `<button class="press" data-press="${role}" aria-label="${esc(this._name(role))}"${hint} ${usable ? "" : "disabled"}>${esc(calibrate ? this._t.calibrate : this._t.reset)}</button>`;
   }
   _row(role, kind, short) {
     const s = this._st(role);
