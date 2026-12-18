@@ -148,8 +148,9 @@ Every date the app sent:
 | 18 Dec | 16 days | 31 Dec 00:00 | 3 Jan |
 | 18 Dec | 20 days | 4 Jan 00:00 | 7 Jan |
 
-- The 3 days are presumably when the fountain's filter reminder light
-  (`filterLedSwitch`) comes on, before the filter is due.
+- The date is when the fountain's filter reminder light comes on (if
+  `filterLedSwitch` is on), 3 days before the filter is due. Tested: a date
+  already past turned the light on at once. The app does not see it.
 - The app sends the date whenever it changes: after a reset on another day,
   and after the interval changed (with the light window along). A reset on
   the same day with the same interval sends nothing.

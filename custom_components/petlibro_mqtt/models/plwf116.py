@@ -67,8 +67,8 @@ _DAY_MINUTES = 24 * 60
 # The filter interval is kept in the cloud by the app (1 to 60 days, the
 # same for cleaning). The app counts the filter as due at midnight, the
 # interval after the reset day, and gives the fountain a date 3 days earlier
-# (filterNextReplacementTimestamp), presumably when its reminder light comes
-# on (docs/protocol-fountain.md, "Filter").
+# (filterNextReplacementTimestamp): from then on its reminder light is on
+# (docs/protocol-fountain.md, "Filter").
 FILTER_INTERVAL = "filter_interval"
 FILTER_REMINDER_LEAD_DAYS = 3
 _FILTER_DAYS_MIN = 1
@@ -178,9 +178,9 @@ def due_after(today: date, days: int) -> datetime:
 
 
 def filter_reminder_from(today: date, days: int) -> datetime:
-    """The date the app gives the fountain for a filter reset today:
-    3 days before the filter is due (reset on 18 Dec with 14 days: 29 Dec
-    00:00 local time, due 1 Jan)."""
+    """The date the app gives the fountain for a filter reset today, when
+    its reminder light comes on: 3 days before the filter is due (reset on
+    18 Dec with 14 days: 29 Dec 00:00 local time, due 1 Jan)."""
     return dt_util.start_of_local_day(
         today + timedelta(days=days - FILTER_REMINDER_LEAD_DAYS)
     )
