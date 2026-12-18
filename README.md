@@ -308,10 +308,10 @@ title: Litter box         # optional
 one it is already selected). On top the state (water flowing, pump off,
 water container removed, offline) and *On battery* while the fountain is off
 its dock, or *Too little water, pump off*; then when the radar last saw a
-pet, the water, battery, filter and cleaning;
-pump and light as switches (filled while on); below the pump mode, the
-light hours with start and end, the low-water threshold, the filter
-reminder light, and interval and reset for filter and cleaning.
+pet, the water, battery, filter and cleaning; pump and light as switches
+(filled while on); below the pump mode, the light hours with start and end,
+the low-water threshold, the filter reminder light, and for filter and
+cleaning the interval with its reset in one row.
 
 The water tile shows grams of water without the container, as the fountain
 counts them, and turns into a warning with *low* or *too low* like the

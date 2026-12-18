@@ -137,6 +137,8 @@ var EN = {
   hours: "Hours",
   start: "Start",
   end: "End",
+  filterChange: "Filter change",
+  every: "every",
   low: "low",
   tooLow: "too low",
   noWater: "Too little water, pump off",
@@ -177,6 +179,8 @@ var DE = {
   hours: "Zeitraum",
   start: "Beginn",
   end: "Ende",
+  filterChange: "Filterwechsel",
+  every: "alle",
   low: "wenig",
   tooLow: "zu wenig",
   noWater: "Zu wenig Wasser, Pumpe aus",
@@ -184,6 +188,7 @@ var DE = {
 };
 var TEXT = { en: EN, de: DE };
 var scheduled = (c) => c.is("lightMode", "schedule");
+var INTERVAL_RESET = { filterInterval: "filterReset", cleaningInterval: "cleaningReset" };
 var GROUPS = [
   ["gPump", [
     ["pumpMode", "select", void 0, "mode"]
@@ -196,10 +201,8 @@ var GROUPS = [
   ["gDevice", [
     ["lowWater", "number"],
     ["filterLight", "toggle"],
-    ["filterInterval", "number"],
-    ["filterReset", "press"],
-    ["cleaningInterval", "number"],
-    ["cleaningReset", "press"]
+    ["filterInterval", "interval", void 0, "filterChange"],
+    ["cleaningInterval", "interval", void 0, "cleaning"]
   ]]
 ];
 var domainOf = (entityId) => String(entityId || "").split(".")[0] ?? "";
@@ -328,6 +331,22 @@ var PetlibroMqttFountainCard = class extends HTMLElement {
     return `<button class="action ${isOn ? "on" : ""}" data-toggle="${role}" aria-pressed="${isOn}" ${usable ? "" : "disabled"}>
       <ha-icon icon="${icon}"></ha-icon>${esc(label)} <span class="astate">${esc(state)}</span></button>`;
   }
+  // Unavailable (disabled) while offline, unless kept in Home Assistant.
+  _number(role, label, dis, cls = "") {
+    const s = this._st(role);
+    const a = s?.attributes || {};
+    const value = parseFloat(s?.state ?? "");
+    return `<input type="number" class="${cls}" data-number="${role}" aria-label="${label}" min="${esc(a.min ?? "")}" max="${esc(a.max ?? "")}" step="${esc(a.step ?? 1)}" value="${esc(Number.isFinite(value) ? value : "")}" ${dis}>
+        <span class="runit">${esc(a.unit_of_measurement ?? "")}</span>`;
+  }
+  // A button's state is when it was last pressed: unknown until then. One
+  // that sends to the fountain is unavailable while it is offline.
+  _press(role) {
+    const s = this._st(role);
+    if (!s) return "";
+    const usable = s.state !== "unavailable";
+    return `<button class="press" data-press="${role}" aria-label="${esc(this._name(role))}" ${usable ? "" : "disabled"}>${esc(this._t.reset)}</button>`;
+  }
   _row(role, kind, short) {
     const s = this._st(role);
     if (!s) return "";
@@ -341,13 +360,12 @@ var PetlibroMqttFountainCard = class extends HTMLElement {
       const opts = s.attributes?.options || [];
       control = `<select data-select="${role}" aria-label="${label}" ${dis}>${opts.map((o) => `<option value="${esc(o)}" ${s.state === o ? "selected" : ""}>${esc(this._fmt(role, o))}</option>`).join("")}</select>`;
     } else if (kind === "number") {
-      const a = s.attributes || {};
-      const value = parseFloat(s.state);
-      control = `<input type="number" data-number="${role}" aria-label="${label}" min="${esc(a.min ?? "")}" max="${esc(a.max ?? "")}" step="${esc(a.step ?? 1)}" value="${esc(Number.isFinite(value) ? value : "")}" ${dis}>
-        <span class="runit">${esc(a.unit_of_measurement ?? "")}</span>`;
+      control = this._number(role, label, dis);
     } else if (kind === "press") {
-      const usable = s.state !== "unavailable";
-      control = `<button class="press" data-press="${role}" ${usable ? "" : "disabled"}>${esc(this._t.reset)}</button>`;
+      control = this._press(role);
+    } else if (kind === "interval") {
+      const reset = INTERVAL_RESET[role];
+      control = `<span class="rhint">${esc(this._t.every)}</span>${this._number(role, esc(this._name(role)), dis, "days")}${reset ? this._press(reset) : ""}`;
     } else if (kind === "time") {
       control = `<input type="time" data-time="${role}" aria-label="${label}" value="${esc(BAD.has(s.state) ? "" : s.state.slice(0, 5))}" ${dis}>`;
     }
@@ -521,7 +539,9 @@ var STYLE = `
   select, input[type="time"], input[type="number"] { font: inherit; font-size: 0.9em; color: var(--primary-text-color); background: var(--secondary-background-color);
     border: none; border-radius: 8px; padding: 6px 8px; max-width: 55%; }
   input[type="number"] { width: 4.5em; text-align: right; }
+  input[type="number"].days { width: 2.8em; }
   .runit { font-size: 0.9em; color: var(--secondary-text-color); margin-left: -6px; }
+  .rhint { font-size: 0.9em; color: var(--secondary-text-color); margin-right: -6px; }
   .press { font-size: 0.9em; padding: 6px 12px; border-radius: 8px; color: var(--primary-color); background: var(--secondary-background-color); }
 `;
 var PetlibroMqttFountainCardEditor = class extends FormEditor {

@@ -149,6 +149,13 @@ test("low water threshold, filter and cleaning", async () => {
   interval.dispatchEvent(new window.Event("change", { bubbles: true }));
   const reset = $(card, '[data-press="filterReset"]');
   assert.equal(reset.disabled, false);
+  // Interval and reset in one row each.
+  assert.deepEqual(
+    texts(card, ".row .rlabel").slice(-2),
+    ["Filter change", "Cleaning"],
+  );
+  assert.ok(reset.closest(".row").querySelector('[data-number="filterInterval"]'));
+  assert.ok($(card, '[data-press="cleaningReset"]').closest(".row").querySelector('[data-number="cleaningInterval"]'));
   reset.click();
   const cleaning = $(card, '[data-number="cleaningInterval"]');
   cleaning.value = "14";

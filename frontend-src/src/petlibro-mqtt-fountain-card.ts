@@ -53,6 +53,7 @@ const EN = {
   cfgDevice: "Device", cfgName: "Name (optional)", cfgImage: "Picture URL (optional)",
   gPump: "Pump", gLight: "Light", gDevice: "Device",
   mode: "Mode", enabled: "Enabled", hours: "Hours", start: "Start", end: "End",
+  filterChange: "Filter change", every: "every",
   low: "low", tooLow: "too low", noWater: "Too little water, pump off", reset: "Reset",
 };
 type Text = Record<keyof typeof EN, string>;
@@ -67,12 +68,14 @@ const DE: Text = {
   cfgDevice: "Gerät", cfgName: "Name (optional)", cfgImage: "Bild-URL (optional)",
   gPump: "Pumpe", gLight: "Licht", gDevice: "Gerät",
   mode: "Modus", enabled: "Aktiv", hours: "Zeitraum", start: "Beginn", end: "Ende",
+  filterChange: "Filterwechsel", every: "alle",
   low: "wenig", tooLow: "zu wenig", noWater: "Zu wenig Wasser, Pumpe aus", reset: "Zurücksetzen",
 };
 const TEXT = { en: EN as Text, de: DE };
 
 // Settings in groups: [title, rows]. A row: [role, kind, condition, label].
-type Kind = "toggle" | "select" | "number" | "time" | "press";
+// interval: the number of days and, in the same row, its reset button.
+type Kind = "toggle" | "select" | "number" | "time" | "press" | "interval";
 interface States {
   on(role: Role): boolean;
   is(role: Role, value: string): boolean;
@@ -80,6 +83,8 @@ interface States {
 type Row = [Role, Kind, ((c: States) => boolean)?, TextKey?];
 type Group = [TextKey, Row[]];
 const scheduled = (c: States) => c.is("lightMode", "schedule");
+// The reset button shown next to an interval.
+const INTERVAL_RESET: Partial<Record<Role, Role>> = { filterInterval: "filterReset", cleaningInterval: "cleaningReset" };
 const GROUPS: Group[] = [
   ["gPump", [
     ["pumpMode", "select", undefined, "mode"],
@@ -92,10 +97,8 @@ const GROUPS: Group[] = [
   ["gDevice", [
     ["lowWater", "number"],
     ["filterLight", "toggle"],
-    ["filterInterval", "number"],
-    ["filterReset", "press"],
-    ["cleaningInterval", "number"],
-    ["cleaningReset", "press"],
+    ["filterInterval", "interval", undefined, "filterChange"],
+    ["cleaningInterval", "interval", undefined, "cleaning"],
   ]],
 ];
 
@@ -253,6 +256,24 @@ class PetlibroMqttFountainCard extends HTMLElement implements States {
       <ha-icon icon="${icon}"></ha-icon>${esc(label)} <span class="astate">${esc(state)}</span></button>`;
   }
 
+  // Unavailable (disabled) while offline, unless kept in Home Assistant.
+  private _number(role: Role, label: string, dis: string, cls = ""): string {
+    const s = this._st(role);
+    const a = s?.attributes || {};
+    const value = parseFloat(s?.state ?? "");
+    return `<input type="number" class="${cls}" data-number="${role}" aria-label="${label}" min="${esc(a.min ?? "")}" max="${esc(a.max ?? "")}" step="${esc(a.step ?? 1)}" value="${esc(Number.isFinite(value) ? value : "")}" ${dis}>
+        <span class="runit">${esc(a.unit_of_measurement ?? "")}</span>`;
+  }
+
+  // A button's state is when it was last pressed: unknown until then. One
+  // that sends to the fountain is unavailable while it is offline.
+  private _press(role: Role): string {
+    const s = this._st(role);
+    if (!s) return "";
+    const usable = s.state !== "unavailable";
+    return `<button class="press" data-press="${role}" aria-label="${esc(this._name(role))}" ${usable ? "" : "disabled"}>${esc(this._t.reset)}</button>`;
+  }
+
   private _row(role: Role, kind: Kind, short?: TextKey): string {
     const s = this._st(role);
     if (!s) return "";
@@ -268,16 +289,12 @@ class PetlibroMqttFountainCard extends HTMLElement implements States {
         .map((o) => `<option value="${esc(o)}" ${s.state === o ? "selected" : ""}>${esc(this._fmt(role, o))}</option>`)
         .join("")}</select>`;
     } else if (kind === "number") {
-      // Unavailable (disabled) while offline, unless kept in Home Assistant.
-      const a = s.attributes || {};
-      const value = parseFloat(s.state);
-      control = `<input type="number" data-number="${role}" aria-label="${label}" min="${esc(a.min ?? "")}" max="${esc(a.max ?? "")}" step="${esc(a.step ?? 1)}" value="${esc(Number.isFinite(value) ? value : "")}" ${dis}>
-        <span class="runit">${esc(a.unit_of_measurement ?? "")}</span>`;
+      control = this._number(role, label, dis);
     } else if (kind === "press") {
-      // A button's state is when it was last pressed: unknown until then.
-      // One that sends to the fountain is unavailable while it is offline.
-      const usable = s.state !== "unavailable";
-      control = `<button class="press" data-press="${role}" ${usable ? "" : "disabled"}>${esc(this._t.reset)}</button>`;
+      control = this._press(role);
+    } else if (kind === "interval") {
+      const reset = INTERVAL_RESET[role];
+      control = `<span class="rhint">${esc(this._t.every)}</span>${this._number(role, esc(this._name(role)), dis, "days")}${reset ? this._press(reset) : ""}`;
     } else if (kind === "time") {
       control = `<input type="time" data-time="${role}" aria-label="${label}" value="${esc(BAD.has(s.state) ? "" : s.state.slice(0, 5))}" ${dis}>`;
     }
@@ -477,7 +494,9 @@ const STYLE = `
   select, input[type="time"], input[type="number"] { font: inherit; font-size: 0.9em; color: var(--primary-text-color); background: var(--secondary-background-color);
     border: none; border-radius: 8px; padding: 6px 8px; max-width: 55%; }
   input[type="number"] { width: 4.5em; text-align: right; }
+  input[type="number"].days { width: 2.8em; }
   .runit { font-size: 0.9em; color: var(--secondary-text-color); margin-left: -6px; }
+  .rhint { font-size: 0.9em; color: var(--secondary-text-color); margin-right: -6px; }
   .press { font-size: 0.9em; padding: 6px 12px; border-radius: 8px; color: var(--primary-color); background: var(--secondary-background-color); }
 `;
 
