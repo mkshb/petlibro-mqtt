@@ -304,7 +304,8 @@ actions:
 ```
 
 Clean after the cat left, but not at night (the device's own automatic
-cleaning does this too; use one or the other):
+cleaning does this too; use one or the other). It runs while you may be away,
+see the warning at the top:
 
 ```yaml
 triggers:
