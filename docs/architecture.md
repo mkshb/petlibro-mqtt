@@ -224,7 +224,8 @@ Lumas, two fountains):
 - Entity unique IDs contain the serial number. The first device of a model is
   named after the model ("Luma"); every further one gets the end of its
   serial number ("Luma 7F47"), so entity IDs stay readable.
-- Cloud relay: one cloud connection per device, with its own credentials.
+- Cloud relay: one cloud connection per device, with the device's login
+  (devices of one model on one account share it, as they do with the cloud).
   The cloud's broadcast to all devices of a model (`dl/<model>/device/broadcast/sub`)
   arrives at every relay; the hub (`hub.py`) passes it to the local broker
   only once.

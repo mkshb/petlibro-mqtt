@@ -31,7 +31,7 @@
       },
       "capture": {
         "title": "Capture the device's login",
-        "description": "The device logs in to the broker with its own user name and password. To read them, Home Assistant listens for a moment on the port below, and the router sends the device there instead of to the broker:\n\n1. Point the router's redirect for the device (TCP 1883) at **{ip}** and the port below. Keep port 8883 blocked.\n2. The device usually connects again within a minute. If it does not, switch it off and on.\n3. Home Assistant waits up to 10 minutes for the login.\n\nAfterwards point the redirect back at your broker. See the [network setup guide]({guide_url}).",
+        "description": "The device logs in to the broker with a user name and password (devices of the same model on one account share them). To read them, Home Assistant listens for a moment on the port below, and the router sends the device there instead of to the broker:\n\n1. Point the router's redirect for the device (TCP 1883) at **{ip}** and the port below. Keep port 8883 blocked.\n2. The device usually connects again within a minute. If it does not, switch it off and on.\n3. Home Assistant waits up to 10 minutes for the login.\n\nAfterwards point the redirect back at your broker. See the [network setup guide]({guide_url}).",
         "data": {
           "port": "Port"
         },
@@ -41,7 +41,7 @@
       },
       "capture_done": {
         "title": "Login captured",
-        "description": "Device {serial} ({model}) logged in with:\n\n- user name: `{username}`\n- password: `{password}`\n\nAdd this login to your MQTT broker (Mosquitto add-on: Configuration → Logins), then point the router's redirect back at the broker. The device usually connects again by itself; if not, switch it off and on.\n\nWhen you submit, the login is saved with the device for the cloud relay (in the device's options)."
+        "description": "Device {serial} ({model}) logged in with:\n\n- user name: `{username}`\n- password: `{password}`\n\nAdd this login to your MQTT broker unless it is there already (Mosquitto add-on: Configuration → Logins), then point the router's redirect back at the broker. The device usually connects again by itself; if not, switch it off and on.\n\nWhen you submit, the login is saved with the device for the cloud relay (in the device's options)."
       },
       "reauth_confirm": {
         "title": "Device login refused by the cloud",

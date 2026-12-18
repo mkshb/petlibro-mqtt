@@ -31,7 +31,7 @@
       },
       "capture": {
         "title": "Login des Geräts mitschneiden",
-        "description": "Das Gerät meldet sich mit eigenem Benutzernamen und Passwort am Broker an. Um sie zu lesen, lauscht Home Assistant kurz auf dem Port unten, und der Router schickt das Gerät dorthin statt zum Broker:\n\n1. Die Umleitung des Geräts im Router (TCP 1883) auf **{ip}** und den Port unten stellen. Port 8883 bleibt gesperrt.\n2. Das Gerät verbindet sich meist innerhalb einer Minute neu. Falls nicht, aus- und wieder einschalten.\n3. Home Assistant wartet bis zu 10 Minuten auf den Login.\n\nDanach die Umleitung wieder auf den Broker stellen. Siehe die [Anleitung zur Netzwerk-Einrichtung]({guide_url}).",
+        "description": "Das Gerät meldet sich mit Benutzernamen und Passwort am Broker an (Geräte desselben Modells in einem Konto teilen sie sich). Um sie zu lesen, lauscht Home Assistant kurz auf dem Port unten, und der Router schickt das Gerät dorthin statt zum Broker:\n\n1. Die Umleitung des Geräts im Router (TCP 1883) auf **{ip}** und den Port unten stellen. Port 8883 bleibt gesperrt.\n2. Das Gerät verbindet sich meist innerhalb einer Minute neu. Falls nicht, aus- und wieder einschalten.\n3. Home Assistant wartet bis zu 10 Minuten auf den Login.\n\nDanach die Umleitung wieder auf den Broker stellen. Siehe die [Anleitung zur Netzwerk-Einrichtung]({guide_url}).",
         "data": {
           "port": "Port"
         },
@@ -41,7 +41,7 @@
       },
       "capture_done": {
         "title": "Login mitgeschnitten",
-        "description": "Gerät {serial} ({model}) hat sich angemeldet mit:\n\n- Benutzername: `{username}`\n- Passwort: `{password}`\n\nTrage diesen Login in deinem MQTT-Broker ein (Mosquitto-Add-on: Konfiguration → Logins) und stelle die Umleitung im Router wieder auf den Broker. Das Gerät verbindet sich meist von selbst neu, sonst schalte es aus und wieder ein.\n\nBeim Absenden wird der Login beim Gerät für die Cloud-Brücke gespeichert (in den Optionen des Geräts)."
+        "description": "Gerät {serial} ({model}) hat sich angemeldet mit:\n\n- Benutzername: `{username}`\n- Passwort: `{password}`\n\nTrage diesen Login in deinem MQTT-Broker ein, falls er dort noch fehlt (Mosquitto-Add-on: Konfiguration → Logins) und stelle die Umleitung im Router wieder auf den Broker. Das Gerät verbindet sich meist von selbst neu, sonst schalte es aus und wieder ein.\n\nBeim Absenden wird der Login beim Gerät für die Cloud-Brücke gespeichert (in den Optionen des Geräts)."
       },
       "reauth_confirm": {
         "title": "Cloud lehnt den Gerätelogin ab",

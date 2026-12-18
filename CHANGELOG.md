@@ -70,8 +70,9 @@
 - Network guide: broker access rights are now bound to the device's login
   instead of its client id. The former `pattern readwrite dl/+/%c/#` held for
   every broker user, and any user could pick a device's serial number as its
-  client id. New: one `user` block per device with the same range of topics
-  as before, Home Assistant's rights, the setup for the Mosquitto add-on, and
+  client id. New: one `user` block per device login (devices of one model
+  on one account share it, so it lists each of their serial numbers) with
+  the same range of topics as before, Home Assistant's rights, the setup for the Mosquitto add-on, and
   what ACLs do not protect (unencrypted local MQTT, the device login is also
   its cloud login).
 

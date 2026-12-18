@@ -25,7 +25,7 @@ https://github.com/user-attachments/assets/e8e56f83-89ca-4153-a046-c6c59aaee765
    for its live view, the photos of the visits and the device's log uploads.
    Home Assistant's camera does not (see point 5). Blocking the device
    completely is not tested.
-4. Your broker must accept the device's own login (see
+4. Your broker must accept the device's login (see
    [Device login](#device-login)).
 5. For the camera, Home Assistant connects to the device directly in your
    network: **UDP port 32761**, from Home Assistant to the device. It makes no
@@ -52,10 +52,11 @@ In the examples: device `192.168.1.50`, broker `192.168.1.10`.
 
 **Several devices.** The rules are the same for every PETLIBRO device. Repeat
 them per device, or use an address group / list (UniFi: IP group, OpenWrt:
-`ipset`, OPNsense/pfSense: alias, MikroTik: address list) as the source. Each
-device logs in with its own user name and password (seen on one Luma; whether
-two devices could share a login is not known), and each needs its own login
-on the broker.
+`ipset`, OPNsense/pfSense: alias, MikroTik: address list) as the source.
+Devices of the same model on one PETLIBRO account log in with the same user
+name and password (seen with two Lumas); only their client id, the serial
+number, differs. Another model has a login of its own (the fountain does).
+The broker needs each login once.
 
 ## Router recipes
 
@@ -185,9 +186,10 @@ that always works.
 
 ## Device login
 
-The device logs in to the broker with its own user name and password (the
-same ones it uses for the cloud). The broker has to know them, and the
-integration's cloud relay needs them too.
+The device logs in to the broker with a user name and password (the same
+ones it uses for the cloud). Devices of the same model on one account share
+them. The broker has to know them, and the integration's cloud relay needs
+them too.
 
 **Getting them.** They are not shown in the app. The integration can capture
 them: Settings → Devices & services → Add integration → PETLIBRO MQTT →
@@ -201,8 +203,9 @@ them: Settings → Devices & services → Add integration → PETLIBRO MQTT →
 4. The device logs in; Home Assistant shows the serial number, model, user
    name and password, and saves them with the device (also for the cloud
    relay). It waits up to 10 minutes.
-5. Add the login to the broker (below) and point the redirect back at the
-   broker. The device connects to the broker again (if not, switch it off
+5. Add the login to the broker (below), unless another device of the same
+   model on your account already brought it, and point the redirect back at
+   the broker. The device connects to the broker again (if not, switch it off
    and on).
 
 Home Assistant in a container: the port must be reachable from the device
@@ -240,12 +243,19 @@ Bind the rights to the device's **user name**, not to its client id. A
 and a client picks its client id itself: any user could log in with a
 device's serial number as client id and get that device's topics.
 
+Devices that share a login (same model, same account) share its block: list
+the serial number of each. The broker cannot keep them apart, because
+whoever has the login can log in with either serial number as client id;
+the PETLIBRO cloud takes the same login from both devices, too.
+
 **Your own Mosquitto.** In the file named by `acl_file`:
 
 ```
-# One block per device: its login, its serial number.
+# One block per device login, with the serial number of each device
+# that uses it (a second Luma on the same account: one more line).
 user <device user name>
 topic readwrite dl/PLLB001/<serial>/#
+topic readwrite dl/PLLB001/<serial of the second Luma>/#
 topic read dl/PLLB001/device/broadcast/sub
 
 # Home Assistant's broker user.
@@ -286,7 +296,8 @@ turn them on, and then Home Assistant's own users need full access:
    topic readwrite dl/PLLB001/<serial>/#
    topic read dl/PLLB001/device/broadcast/sub
    ```
-   plus your other MQTT users with the topics they need.
+   (one `topic readwrite` line per device that shares the login), plus your
+   other MQTT users with the topics they need.
 4. Restart the add-on.
 
 The users `homeassistant` and `addons` must keep `readwrite #` (the add-on's
