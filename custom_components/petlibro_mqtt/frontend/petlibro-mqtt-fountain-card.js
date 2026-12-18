@@ -91,9 +91,6 @@ var ROLES = {
   lowWater: ["number", "low_water_threshold"],
   filterInterval: ["number", "filter_interval"],
   filterReset: ["button", "filter_reset"],
-  cleaning: ["sensor", "cleaning_due"],
-  cleaningInterval: ["number", "cleaning_interval"],
-  cleaningReset: ["button", "cleaning_reset"],
   calibrate: ["button", "calibrate_scale"],
   pumpMode: ["select", "pump_mode"],
   lightMode: ["select", "light_mode"],
@@ -107,7 +104,6 @@ var EN = {
   water: "Water",
   battery: "Battery",
   filter: "Filter",
-  cleaning: "Cleaning",
   ok: "OK",
   unknown: "Unknown",
   due: "Due",
@@ -151,7 +147,6 @@ var DE = {
   water: "Wasser",
   battery: "Akku",
   filter: "Filter",
-  cleaning: "Reinigung",
   ok: "OK",
   unknown: "Unbekannt",
   due: "Fällig",
@@ -193,7 +188,7 @@ var DE = {
 };
 var TEXT = { en: EN, de: DE };
 var scheduled = (c) => c.is("lightMode", "schedule");
-var INTERVAL_RESET = { filterInterval: "filterReset", cleaningInterval: "cleaningReset" };
+var INTERVAL_RESET = { filterInterval: "filterReset" };
 var GROUPS = [
   ["gPump", [
     ["pumpMode", "select", void 0, "mode"]
@@ -207,7 +202,6 @@ var GROUPS = [
     ["lowWater", "number"],
     ["filterLight", "toggle"],
     ["filterInterval", "interval", void 0, "filterChange"],
-    ["cleaningInterval", "interval", void 0, "cleaning"],
     ["calibrate", "press"]
   ]]
 ];
@@ -436,13 +430,11 @@ var PetlibroMqttFountainCard = class extends HTMLElement {
       return [days < 0 ? t.due : days === 0 ? t.today : t.inDays.replace("{n}", String(days)), days <= 7];
     };
     const [filterValue, filterWarn] = due("filter");
-    const [cleaningValue, cleaningWarn] = due("cleaning");
     const tiles = `
-      <div class="tiles ${map.cleaning ? "four" : ""}">
+      <div class="tiles">
         ${this._tile(waterRole, t.water, waterValue, removed || low, !removed && grams === null)}
         ${this._tile("battery", t.battery, batteryValue, Number.isFinite(level) && level < LOW_BATTERY && !charging, batteryValue === t.unknown)}
         ${this._tile("filter", t.filter, filterValue, filterWarn)}
-        ${this._tile("cleaning", t.cleaning, cleaningValue, cleaningWarn)}
       </div>`;
     const actions = `<div class="actions">${this._action("pump", t.pump, "mdi:water-pump")}${this._action("light", t.light, "mdi:lightbulb-outline")}</div>`;
     const rows = GROUPS.map(([title, groupRows]) => {
@@ -522,7 +514,6 @@ var STYLE = `
   .name { font-size: 1.25em; font-weight: 500; }
   .sub { color: var(--secondary-text-color); font-size: 0.9em; cursor: pointer; }
   .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-  .tiles.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .tile { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; border-radius: 10px;
     background: var(--secondary-background-color); text-align: left; }
   .tlabel { font-size: 0.75em; color: var(--secondary-text-color); }

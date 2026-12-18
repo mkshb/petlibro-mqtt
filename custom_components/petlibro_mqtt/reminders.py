@@ -1,4 +1,4 @@
-"""Repair issues for due dates that have passed (filter, cleaning)."""
+"""Repair issues for due dates that have passed (the fountain's filter)."""
 
 from __future__ import annotations
 

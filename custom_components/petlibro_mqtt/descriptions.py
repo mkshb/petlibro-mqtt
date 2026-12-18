@@ -32,9 +32,6 @@ class PetlibroSensorDescription(SensorEntityDescription):
     # A value that stays true while the device is offline (a past event, a
     # date), shown then too; others are live values only.
     available_offline: bool = False
-    # Read from the settings kept in Home Assistant instead of the device
-    # state (a reminder the device knows nothing of); value_fn is not used.
-    local_value_fn: Callable[[dict[str, Any]], StateType | datetime] | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -59,8 +56,6 @@ class PetlibroButtonDescription(ButtonEntityDescription):
     """A button that sends a command."""
 
     press_fn: Callable[[PetlibroCoordinator], Awaitable[None]]
-    # Usable while the device is offline: it sends nothing to the device.
-    available_offline: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)

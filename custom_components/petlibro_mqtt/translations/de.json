@@ -185,9 +185,6 @@
           "too_low": "Zu wenig, Pumpe aus"
         }
       },
-      "cleaning_due": {
-        "name": "Reinigung fällig"
-      },
       "last_restart": {
         "name": "Letzter Neustart"
       }
@@ -268,9 +265,6 @@
       },
       "filter_reset": {
         "name": "Filter zurücksetzen"
-      },
-      "cleaning_reset": {
-        "name": "Reinigung zurücksetzen"
       },
       "calibrate_scale": {
         "name": "Waage kalibrieren"
@@ -437,9 +431,6 @@
       },
       "low_water_threshold": {
         "name": "Schwelle Niedrigwasser"
-      },
-      "cleaning_interval": {
-        "name": "Reinigungsintervall"
       }
     },
     "time": {
@@ -597,24 +588,6 @@
           "confirm": {
             "title": "Filter gewechselt?",
             "description": "Bestätige, dass der Filter von {name} gewechselt wurde. Der nächste Wechsel ist dann in {days} Tagen fällig."
-          }
-        },
-        "error": {
-          "reset_failed": "Das Gerät hat das Zurücksetzen nicht angenommen. Ist es online?"
-        },
-        "abort": {
-          "not_loaded": "Das Gerät ist nicht (mehr) eingerichtet."
-        }
-      }
-    },
-    "cleaning_due": {
-      "title": "{name}: Brunnen reinigen",
-      "description": "Die Reinigung von {name} war am {date} fällig. Nach der Reinigung hier bestätigen oder *Reinigung zurücksetzen* drücken: Die nächste Reinigung ist dann in {days} Tagen fällig. Diese Erinnerung führt Home Assistant selbst; ein Zurücksetzen in der PETLIBRO-App kommt hier nicht an.",
-      "fix_flow": {
-        "step": {
-          "confirm": {
-            "title": "Brunnen gereinigt?",
-            "description": "Bestätige, dass {name} gereinigt wurde. Die nächste Reinigung ist dann in {days} Tagen fällig."
           }
         },
         "error": {

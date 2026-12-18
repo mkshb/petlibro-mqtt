@@ -26,9 +26,6 @@ const ROLES = {
   lowWater: ["number", "low_water_threshold"],
   filterInterval: ["number", "filter_interval"],
   filterReset: ["button", "filter_reset"],
-  cleaning: ["sensor", "cleaning_due"],
-  cleaningInterval: ["number", "cleaning_interval"],
-  cleaningReset: ["button", "cleaning_reset"],
   calibrate: ["button", "calibrate_scale"],
   pumpMode: ["select", "pump_mode"],
   lightMode: ["select", "light_mode"],
@@ -45,7 +42,7 @@ const BAD = new Set(["unavailable", "unknown", ""]);
 const LOW_BATTERY = 20;
 
 const EN = {
-  water: "Water", battery: "Battery", filter: "Filter", cleaning: "Cleaning",
+  water: "Water", battery: "Battery", filter: "Filter",
   ok: "OK", unknown: "Unknown", due: "Due", inDays: "in {n} d", today: "today", removed: "Removed", charging: "Charging",
   lastSeen: "Last visit {t}", noVisit: "No visit seen yet", offline: "Offline",
   pump: "Pump", light: "Light", isOn: "on", isOff: "off",
@@ -60,7 +57,7 @@ const EN = {
 type Text = Record<keyof typeof EN, string>;
 type TextKey = keyof Text;
 const DE: Text = {
-  water: "Wasser", battery: "Akku", filter: "Filter", cleaning: "Reinigung",
+  water: "Wasser", battery: "Akku", filter: "Filter",
   ok: "OK", unknown: "Unbekannt", due: "Fällig", inDays: "in {n} T.", today: "heute", removed: "Abgenommen", charging: "Lädt",
   lastSeen: "Zuletzt besucht {t}", noVisit: "Noch kein Besuch gesehen", offline: "Offline",
   pump: "Pumpe", light: "Licht", isOn: "an", isOff: "aus",
@@ -85,7 +82,7 @@ type Row = [Role, Kind, ((c: States) => boolean)?, TextKey?];
 type Group = [TextKey, Row[]];
 const scheduled = (c: States) => c.is("lightMode", "schedule");
 // The reset button shown next to an interval.
-const INTERVAL_RESET: Partial<Record<Role, Role>> = { filterInterval: "filterReset", cleaningInterval: "cleaningReset" };
+const INTERVAL_RESET: Partial<Record<Role, Role>> = { filterInterval: "filterReset" };
 const GROUPS: Group[] = [
   ["gPump", [
     ["pumpMode", "select", undefined, "mode"],
@@ -99,7 +96,6 @@ const GROUPS: Group[] = [
     ["lowWater", "number"],
     ["filterLight", "toggle"],
     ["filterInterval", "interval", undefined, "filterChange"],
-    ["cleaningInterval", "interval", undefined, "cleaning"],
     ["calibrate", "press"],
   ]],
 ];
@@ -375,13 +371,11 @@ class PetlibroMqttFountainCard extends HTMLElement implements States {
       return [days < 0 ? t.due : days === 0 ? t.today : t.inDays.replace("{n}", String(days)), days <= 7];
     };
     const [filterValue, filterWarn] = due("filter");
-    const [cleaningValue, cleaningWarn] = due("cleaning");
     const tiles = `
-      <div class="tiles ${map.cleaning ? "four" : ""}">
+      <div class="tiles">
         ${this._tile(waterRole, t.water, waterValue, removed || low, !removed && grams === null)}
         ${this._tile("battery", t.battery, batteryValue, Number.isFinite(level) && level < LOW_BATTERY && !charging, batteryValue === t.unknown)}
         ${this._tile("filter", t.filter, filterValue, filterWarn)}
-        ${this._tile("cleaning", t.cleaning, cleaningValue, cleaningWarn)}
       </div>`;
 
     const actions = `<div class="actions">${this._action("pump", t.pump, "mdi:water-pump")}${this._action("light", t.light, "mdi:lightbulb-outline")}</div>`;
@@ -473,7 +467,6 @@ const STYLE = `
   .name { font-size: 1.25em; font-weight: 500; }
   .sub { color: var(--secondary-text-color); font-size: 0.9em; cursor: pointer; }
   .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-  .tiles.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .tile { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; border-radius: 10px;
     background: var(--secondary-background-color); text-align: left; }
   .tlabel { font-size: 0.75em; color: var(--secondary-text-color); }

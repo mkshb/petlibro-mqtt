@@ -66,9 +66,9 @@ _LIGHT_SCHEDULE = 2
 _LIGHT_EDGES = ("lightingStartTime", "lightingEndTime")
 _DAY_MINUTES = 24 * 60
 
-# The filter interval is kept in the cloud by the app (1 to 60 days, the
-# same for cleaning). The app counts the filter as due at midnight, the
-# interval after the reset day, and gives the fountain a date 3 days earlier
+# The filter interval is kept in the cloud by the app (1 to 60 days). The
+# app counts the filter as due at midnight, the interval after the reset
+# day, and gives the fountain a date 3 days earlier
 # (filterNextReplacementTimestamp): from then on its reminder light is on
 # (docs/protocol-fountain.md, "Filter").
 FILTER_INTERVAL = "filter_interval"
@@ -77,11 +77,6 @@ _FILTER_DAYS_MIN = 1
 _FILTER_DAYS_MAX = 60
 # The app's value on the fountain measured.
 _FILTER_DAYS_DEFAULT = 14
-# The cleaning reminder lives only in the cloud: nothing of it reaches the
-# fountain. Home Assistant keeps its own, with the app's range.
-CLEANING_INTERVAL = "cleaning_interval"
-CLEANING_DUE = "cleaning_due"
-_CLEANING_DAYS_DEFAULT = 7
 
 
 def _int(value: Any) -> int | None:
@@ -173,12 +168,6 @@ def _water_thresholds(state: DeviceState) -> dict[str, Any]:
     }
 
 
-def due_after(today: date, days: int) -> datetime:
-    """Due after a reset today, as the app counts: midnight (local time),
-    `days` after the reset day."""
-    return dt_util.start_of_local_day(today + timedelta(days=days))
-
-
 def filter_reminder_from(today: date, days: int) -> datetime:
     """The date the app gives the fountain for a filter reset today, when
     its reminder light comes on: 3 days before the filter is due (reset on
@@ -238,16 +227,6 @@ async def _reset_filter(coordinator: PetlibroCoordinator) -> None:
     await coordinator.async_set({"filterNextReplacementTimestamp": _ms(reminder)})
 
 
-async def _reset_cleaning(coordinator: PetlibroCoordinator) -> None:
-    days = _interval(coordinator, CLEANING_INTERVAL, _CLEANING_DAYS_DEFAULT)
-    due = due_after(dt_util.now().date(), days)
-    coordinator.async_set_local_setting(CLEANING_DUE, _ms(due))
-
-
-def _cleaning_due(settings: dict[str, Any]) -> datetime | None:
-    return _ms_to_datetime(settings.get(CLEANING_DUE))
-
-
 REMINDERS: tuple[PetlibroReminderDescription, ...] = (
     PetlibroReminderDescription(
         key="filter_due",
@@ -255,13 +234,6 @@ REMINDERS: tuple[PetlibroReminderDescription, ...] = (
         reset_fn=_reset_filter,
         interval_key=FILTER_INTERVAL,
         default_interval=_FILTER_DAYS_DEFAULT,
-    ),
-    PetlibroReminderDescription(
-        key="cleaning_due",
-        due_fn=lambda coordinator: _cleaning_due(coordinator.local_settings),
-        reset_fn=_reset_cleaning,
-        interval_key=CLEANING_INTERVAL,
-        default_interval=_CLEANING_DAYS_DEFAULT,
     ),
 )
 
@@ -395,14 +367,6 @@ SENSORS: tuple[PetlibroSensorDescription, ...] = (
         available_offline=True,
     ),
     PetlibroSensorDescription(
-        key=CLEANING_DUE,
-        translation_key=CLEANING_DUE,
-        device_class=SensorDeviceClass.TIMESTAMP,
-        value_fn=lambda state: None,
-        local_value_fn=_cleaning_due,
-        available_offline=True,
-    ),
-    PetlibroSensorDescription(
         key="last_restart",
         translation_key="last_restart",
         device_class=SensorDeviceClass.TIMESTAMP,
@@ -458,13 +422,6 @@ BUTTONS: tuple[PetlibroButtonDescription, ...] = (
         entity_category=EntityCategory.CONFIG,
         press_fn=_reset_filter,
     ),
-    PetlibroButtonDescription(
-        key="cleaning_reset",
-        translation_key="cleaning_reset",
-        entity_category=EntityCategory.CONFIG,
-        press_fn=_reset_cleaning,
-        available_offline=True,
-    ),
 )
 
 NUMBERS: tuple[PetlibroNumberDescription, ...] = (
@@ -494,16 +451,6 @@ LOCAL_NUMBERS: tuple[PetlibroLocalNumberDescription, ...] = (
         native_unit_of_measurement=UnitOfTime.DAYS,
         mode=NumberMode.BOX,
         default=_FILTER_DAYS_DEFAULT,
-    ),
-    PetlibroLocalNumberDescription(
-        key=CLEANING_INTERVAL,
-        translation_key=CLEANING_INTERVAL,
-        native_min_value=_FILTER_DAYS_MIN,
-        native_max_value=_FILTER_DAYS_MAX,
-        native_step=1,
-        native_unit_of_measurement=UnitOfTime.DAYS,
-        mode=NumberMode.BOX,
-        default=_CLEANING_DAYS_DEFAULT,
     ),
 )
 

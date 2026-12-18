@@ -70,10 +70,7 @@ class PetlibroSensor(PetlibroEntity, SensorEntity):
     @property
     def native_value(self) -> StateType | datetime:
         """Current value."""
-        description = self.entity_description
-        if description.local_value_fn is not None:
-            return description.local_value_fn(self.coordinator.local_settings)
-        return description.value_fn(self.coordinator.data)
+        return self.entity_description.value_fn(self.coordinator.data)
 
     @property
     def last_reset(self) -> datetime | None:

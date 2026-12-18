@@ -71,12 +71,10 @@ For the Dockstream 2 Cordless:
   value). A reset in the app reaches Home Assistant; a reset in Home
   Assistant reaches the fountain, but the app keeps its own date, because
   the cloud does not take the date from the fountain.
-- **Cleaning reminder**: when the next cleaning is due, a reset and the
-  interval (1 to 60 days). Kept in Home Assistant only: the app's cleaning
-  reminder lives in the cloud and never reaches the fountain, so the two
-  count separately.
-- **Repairs**: once the filter or the cleaning is due, Home Assistant shows
-  a repair notice; confirming it resets the date, like the reset button.
+- **Repairs**: once the filter is due, Home Assistant shows a repair
+  notice; confirming it resets the filter, like the reset button.
+- Not included: the app's cleaning reminder. It lives in the cloud only and
+  never reaches the fountain, so Home Assistant cannot see it.
 
 For all devices:
 
@@ -301,7 +299,7 @@ title: Litter box         # optional
 ### Fountain card
 
 <p>
-  <img src="docs/images/fountain-card.png" alt="The fountain card in the light theme: pump state, water, battery, filter and cleaning, pump and light switches, pump mode, light hours, low-water threshold, filter and cleaning settings and the scale calibration" width="340">
+  <img src="docs/images/fountain-card.png" alt="The fountain card in the light theme: pump state, water, battery and filter, pump and light switches, pump mode, light hours, low-water threshold, filter settings and the scale calibration" width="340">
   <img src="docs/images/fountain-card-dark.png" alt="The fountain card in the dark theme, on battery, with low water" width="340">
 </p>
 
@@ -311,11 +309,11 @@ title: Litter box         # optional
 one it is already selected). On top the state (water flowing, pump off,
 water container removed, offline) and *On battery* while the fountain is off
 its dock, or *Too little water, pump off*; then when the radar last saw a
-pet, the water, battery, filter and cleaning; pump and light as switches
-(filled while on); below the pump mode, the light hours with start and end,
-the low-water threshold, the filter reminder light, for filter and cleaning
-the interval with its reset in one row, and the scale calibration (usable
-while the container is off the scale).
+pet, the water, battery and filter; pump and light as switches (filled
+while on); below the pump mode, the light hours with start and end, the
+low-water threshold, the filter reminder light, the filter interval with
+its reset in one row, and the scale calibration (usable while the container
+is off the scale).
 
 The water tile shows grams of water without the container, as the fountain
 counts them, and turns into a warning with *low* or *too low* like the

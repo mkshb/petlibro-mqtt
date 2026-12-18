@@ -186,10 +186,10 @@ app sends related fields along:
   1032), and once an `ATTR_SET_SERVICE` without fields.
 - Filter reset and filter interval: `filterNextReplacementTimestamp`, see
   Filter.
-- Cleaning reminder reset and notifications: nothing reaches the fountain.
-  The app sets the cleaning interval like the filter's (1 to 60 days), but
-  keeps it and the due date in the cloud. The integration keeps its own
-  cleaning reminder.
+- Cleaning reminder and notifications: nothing reaches the fountain. The
+  app sets the cleaning interval like the filter's (1 to 60 days), but keeps
+  it and the due date in the cloud (checked three times: interval changed,
+  reset). The integration therefore does not offer a cleaning reminder.
 
 Scale calibration (0.3.62, also the integration's button): with the
 container lifted the app sends

@@ -1,4 +1,4 @@
-"""Repair issues for a passed filter or cleaning date, with their fix flow."""
+"""Repair issues for a passed filter date, with their fix flow."""
 
 from typing import Any
 
@@ -10,9 +10,7 @@ from pytest_homeassistant_custom_component.common import (
 )
 from pytest_homeassistant_custom_component.typing import MqttMockHAClient
 
-from homeassistant.components.button import DOMAIN as BUTTON_DOMAIN, SERVICE_PRESS
 from homeassistant.components.repairs import repairs_flow_manager
-from homeassistant.const import ATTR_ENTITY_ID
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
@@ -121,42 +119,6 @@ async def test_filter_reset_refused(
     assert result["type"] == "form"
     assert result["errors"] == {"base": "reset_failed"}
     assert _issue(hass, "filter_due", entry) is not None
-
-
-async def test_cleaning_reminder_issue(
-    hass: HomeAssistant,
-    mqtt_mock: MqttMockHAClient,
-    freezer: FrozenDateTimeFactory,
-) -> None:
-    """Kept in Home Assistant: raised and fixed without the fountain."""
-    freezer.move_to("2026-12-18 11:00:00+00:00")
-    entry = await _setup(hass, replay=False)
-    assert _issue(hass, "cleaning_due", entry) is None
-    await hass.services.async_call(
-        BUTTON_DOMAIN,
-        SERVICE_PRESS,
-        {ATTR_ENTITY_ID: "button.dockstream_reset_cleaning"},
-        blocking=True,
-    )
-    assert _issue(hass, "cleaning_due", entry) is None
-
-    # 7 days: due on 25 Dec.
-    freezer.move_to("2026-12-24 23:00:00+00:00")
-    async_fire_time_changed(hass)
-    await hass.async_block_till_done()
-    issue = _issue(hass, "cleaning_due", entry)
-    assert issue is not None
-    assert issue.translation_placeholders["days"] == "7"
-    published = mqtt_mock.async_publish.call_count
-
-    result = await _fix(hass, issue.issue_id)
-    assert result["type"] == "create_entry"
-    await hass.async_block_till_done()
-    assert _issue(hass, "cleaning_due", entry) is None
-    assert mqtt_mock.async_publish.call_count == published
-    assert hass.states.get("sensor.dockstream_cleaning_due").state == (
-        "2026-12-31T23:00:00+00:00"
-    )
 
 
 async def test_issues_go_with_the_entry(

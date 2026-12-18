@@ -22,9 +22,6 @@ function hassWithFountain() {
   add("number.dockstream_low_water", "1032.0", "low_water_threshold", { min: 0, max: 3000, step: 1, unit_of_measurement: "g" });
   add("number.dockstream_filter_interval", "10", "filter_interval", { min: 1, max: 60, step: 1, unit_of_measurement: "d" });
   add("button.dockstream_filter_reset", "unknown", "filter_reset");
-  add("sensor.dockstream_cleaning_due", iso(NOW + 20.5 * 86400e3), "cleaning_due");
-  add("number.dockstream_cleaning_interval", "7", "cleaning_interval", { min: 1, max: 60, step: 1, unit_of_measurement: "d" });
-  add("button.dockstream_cleaning_reset", "unknown", "cleaning_reset");
   add("button.dockstream_calibrate", "unknown", "calibrate_scale", { friendly_name: "Dockstream Calibrate scale" });
   add("switch.dockstream_pump", "on", "pump");
   add("switch.dockstream_light", "off", "light");
@@ -41,8 +38,7 @@ test("status, tiles and the switches of a fountain on its dock", async () => {
   const card = await mount(window, "fountain", {}, hassWithFountain());
   assert.equal($(card, ".name").textContent, "Dockstream");
   assert.equal($(card, ".sub").textContent, "Last visit 10 minutes ago");
-  assert.deepEqual(texts(card, ".tile .tvalue"), ["1165", "100 %", "in 11 d", "in 21 d"]);
-  assert.ok($(card, ".tiles.four"));
+  assert.deepEqual(texts(card, ".tile .tvalue"), ["1165", "100 %", "in 11 d"]);
   assert.equal($$(card, ".tile.warn").length, 0);
   assert.equal($(card, ".chip.state").textContent.trim(), "Flowing");
   assert.equal($(card, ".chip.power"), null);
@@ -133,14 +129,6 @@ test("calibrating only with the container lifted", async () => {
   assert.deepEqual(plain(hass.calls), [["button", "press", { entity_id: "button.dockstream_calibrate" }]]);
 });
 
-test("a cleaning due within a week warns", async () => {
-  const window = loadCard("fountain");
-  const hass = hassWithFountain().set("sensor.dockstream_cleaning_due", iso(NOW - 1.5 * 86400e3));
-  const card = await mount(window, "fountain", {}, hass);
-  assert.equal(texts(card, ".tile .tvalue")[3], "Due");
-  assert.equal($$(card, ".tile.warn").length, 1);
-});
-
 test("without a water amount the tile shows the scale", async () => {
   const window = loadCard("fountain");
   const hass = hassWithFountain();
@@ -150,7 +138,7 @@ test("without a water amount the tile shows the scale", async () => {
   assert.equal(texts(card, ".tile .tvalue")[0], "1793");
 });
 
-test("low water threshold, filter and cleaning", async () => {
+test("low water threshold and filter", async () => {
   const window = loadCard("fountain");
   const hass = hassWithFountain();
   const card = await mount(window, "fountain", {}, hass);
@@ -166,22 +154,15 @@ test("low water threshold, filter and cleaning", async () => {
   assert.equal(reset.disabled, false);
   // Interval and reset in one row each.
   assert.deepEqual(
-    texts(card, ".row .rlabel").slice(-3),
-    ["Filter change", "Cleaning", "Calibrate scale"],
+    texts(card, ".row .rlabel").slice(-2),
+    ["Filter change", "Calibrate scale"],
   );
   assert.ok(reset.closest(".row").querySelector('[data-number="filterInterval"]'));
-  assert.ok($(card, '[data-press="cleaningReset"]').closest(".row").querySelector('[data-number="cleaningInterval"]'));
   reset.click();
-  const cleaning = $(card, '[data-number="cleaningInterval"]');
-  cleaning.value = "14";
-  cleaning.dispatchEvent(new window.Event("change", { bubbles: true }));
-  $(card, '[data-press="cleaningReset"]').click();
   assert.deepEqual(plain(hass.calls), [
     ["number", "set_value", { entity_id: "number.dockstream_low_water", value: 1200 }],
     ["number", "set_value", { entity_id: "number.dockstream_filter_interval", value: 21 }],
     ["button", "press", { entity_id: "button.dockstream_filter_reset" }],
-    ["number", "set_value", { entity_id: "number.dockstream_cleaning_interval", value: 14 }],
-    ["button", "press", { entity_id: "button.dockstream_cleaning_reset" }],
   ]);
 });
 
@@ -198,8 +179,6 @@ test("offline: switches disabled, nothing claimed", async () => {
   assert.equal($(card, ".chip.state").textContent.trim(), "Offline");
   assert.ok($$(card, ".action").every((b) => b.disabled));
   assert.equal($(card, '[data-press="filterReset"]').disabled, true);
-  // Sends nothing to the fountain: usable while it is offline.
-  assert.equal($(card, '[data-press="cleaningReset"]').disabled, false);
   // Kept in Home Assistant: still changeable.
   assert.equal($(card, '[data-number="filterInterval"]').disabled, false);
   assert.equal(texts(card, ".tile .tvalue")[0], "Unknown");

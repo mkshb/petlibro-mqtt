@@ -16,7 +16,7 @@ from .reminders import interval_days
 
 
 class ReminderResetFlow(RepairsFlow):
-    """Confirm that the filter was changed (or the fountain cleaned)."""
+    """Confirm that the filter was changed."""
 
     def __init__(self, entry_id: str, reminder: str) -> None:
         """Set up for one device and reminder."""

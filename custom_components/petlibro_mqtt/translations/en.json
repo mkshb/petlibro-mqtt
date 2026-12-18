@@ -185,9 +185,6 @@
           "too_low": "Too low, pump off"
         }
       },
-      "cleaning_due": {
-        "name": "Cleaning due"
-      },
       "last_restart": {
         "name": "Last restart"
       }
@@ -268,9 +265,6 @@
       },
       "filter_reset": {
         "name": "Reset filter"
-      },
-      "cleaning_reset": {
-        "name": "Reset cleaning"
       },
       "calibrate_scale": {
         "name": "Calibrate scale"
@@ -437,9 +431,6 @@
       },
       "low_water_threshold": {
         "name": "Low water threshold"
-      },
-      "cleaning_interval": {
-        "name": "Cleaning interval"
       }
     },
     "time": {
@@ -597,24 +588,6 @@
           "confirm": {
             "title": "Filter replaced?",
             "description": "Confirm that the filter of {name} was replaced. The next replacement is then due in {days} days."
-          }
-        },
-        "error": {
-          "reset_failed": "The device did not take the reset. Is it online?"
-        },
-        "abort": {
-          "not_loaded": "The device is not set up (any more)."
-        }
-      }
-    },
-    "cleaning_due": {
-      "title": "{name}: time to clean the fountain",
-      "description": "Cleaning {name} was due on {date}. After cleaning it, confirm here or press *Reset cleaning*: the next cleaning is then due in {days} days. This reminder is kept in Home Assistant; a reset in the PETLIBRO app does not reach it.",
-      "fix_flow": {
-        "step": {
-          "confirm": {
-            "title": "Fountain cleaned?",
-            "description": "Confirm that {name} was cleaned. The next cleaning is then due in {days} days."
           }
         },
         "error": {
