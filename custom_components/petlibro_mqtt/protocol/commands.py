@@ -121,6 +121,30 @@ def settings_from_command(message: Message) -> dict[str, Any] | None:
     return {k: v for k, v in message.payload.items() if k not in _NOT_SETTINGS}
 
 
+CMD_CONFIG_SYNC = "DEVICE_CONFIG_SYNC"
+# Fields of DEVICE_CONFIG_SYNC the device acts on. lackWater is the fountain's
+# pump-stop threshold. Its lowWater is not one of them: the fountain keeps the
+# threshold set in the app (docs/protocol-fountain.md).
+_CONFIG_SYNC_FIELDS = ("lackWater",)
+
+
+def config_from_sync(message: Message) -> dict[str, Any] | None:
+    """Settings the cloud gives the device in DEVICE_CONFIG_SYNC on connect."""
+    topic = message.topic
+    if (
+        topic.direction is not Direction.CLOUD
+        or topic.channel != "service"
+        or message.cmd != CMD_CONFIG_SYNC
+    ):
+        return None
+    fields = {
+        key: message.payload[key]
+        for key in _CONFIG_SYNC_FIELDS
+        if key in message.payload
+    }
+    return fields or None
+
+
 def action_age(message: Message, now_ms: int) -> float | None:
     """Age in seconds of an action sent to the device, None for anything else.
 

@@ -54,6 +54,7 @@ from .protocol import (
     TimeAnswers,
     attr_get,
     attr_set,
+    config_from_sync,
     device_topic,
     device_uplink_filter,
     execute,
@@ -525,6 +526,14 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
                 # The cloud's list is what the app shows; take it as sent.
                 if pets != self.data.pets:
                     self.data.pets = pets
+                    self._store.async_delay_save(self._stored_data, STORAGE_SAVE_DELAY)
+                    self.async_set_updated_data(self.data)
+                return
+            if (config := config_from_sync(message)) is not None:
+                # Not answered by every firmware, and never pushed back:
+                # taken as sent.
+                if any(self.data.attributes.get(k) != v for k, v in config.items()):
+                    self.data.attributes.update(config)
                     self._store.async_delay_save(self._stored_data, STORAGE_SAVE_DELAY)
                     self.async_set_updated_data(self.data)
                 return

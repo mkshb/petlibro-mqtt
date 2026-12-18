@@ -43,6 +43,7 @@ from tests.fake_device import answer_commands, commands
 from tests.replay import (
     FIXTURE_FOUNTAIN,
     FIXTURE_FOUNTAIN_UPDATE,
+    FIXTURE_FOUNTAIN_WATER,
     FOUNTAIN_MODEL,
     FOUNTAIN_SERIAL,
     load_capture,
@@ -106,11 +107,17 @@ async def test_state_after_the_capture(
     assert _state(hass, "switch.dockstream_filter_reminder_light") == STATE_ON
     assert _state(hass, "select.dockstream_pump_mode") == "pet_sensing"
     assert _state(hass, "select.dockstream_light_hours") == "always"
-    # 1790 g on the scale, the app's threshold is 1032 g.
-    water_low = hass.states.get("binary_sensor.dockstream_water_low")
-    assert water_low is not None
-    assert water_low.state == STATE_OFF
-    assert water_low.attributes["threshold"] == 1032
+    # 1790 g on the scale: 1162 g of water, above the app's 1032 g.
+    assert _state(hass, "sensor.dockstream_water") == "1162"
+    level = hass.states.get("sensor.dockstream_water_level")
+    assert level is not None
+    assert level.state == "ok"
+    # lackWater from the cloud's DEVICE_CONFIG_SYNC, not its lowWater 1100.
+    assert level.attributes == level.attributes | {
+        "low_water": 1032,
+        "pump_stop": 850,
+    }
+    assert _state(hass, "binary_sensor.dockstream_water_low") == STATE_OFF
     assert _state(hass, "number.dockstream_filter_replacement_interval") == "10"
     assert _state(hass, "number.dockstream_low_water_threshold") == "1032.0"
 
@@ -212,39 +219,112 @@ def _scale(weight: int, ts: int) -> str:
     return json.dumps(event)
 
 
+# When the light changed, by the hms of the capture's last message at that
+# time (the scale is the newest sample, see docs/protocol-fountain.md).
+_WATER_STEPS = {
+    "09:59:02": ("2315", "1687", "ok"),
+    "10:03:43": ("0", None, None),  # container lifted
+    "10:24:27": ("1353", "725", "too_low"),
+    "10:26:13": ("1583", "955", "low"),
+    "10:35:05": ("635", "7", "too_low"),  # the empty container
+    "10:56:27": ("1336", "708", "too_low"),  # 700 g poured in, pump off
+    "10:59:02": ("1481", "853", "low"),  # pump running again
+    "11:06:53": ("1651", "1023", "low"),  # yellow light
+    "11:13:04": ("1474", "846", "too_low"),  # pump off
+    "11:18:17": ("1502", "874", "low"),
+    "11:21:43": ("1662", "1034", "ok"),  # light off
+    "11:29:24": ("1662", "1034", "low"),  # threshold raised to 1200
+    "11:30:20": ("1662", "1034", "ok"),  # back to 1032
+}
+
+
+async def test_water_level_as_the_fountain_shows_it(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient
+) -> None:
+    """Every light seen on the fountain, replayed: off, yellow, red."""
+    # The first capture gives lowWater 1032 and lackWater 850.
+    await _setup(hass)
+    with FIXTURE_FOUNTAIN_WATER.open(encoding="utf-8") as file:
+        records = [json.loads(line) for line in file]
+    seen = set()
+    for index, record in enumerate(records):
+        async_fire_mqtt_message(hass, record["topic"], json.dumps(record["payload"]))
+        hms = record["hms"]
+        if hms not in _WATER_STEPS or (
+            index + 1 < len(records) and records[index + 1]["hms"] == hms
+        ):
+            continue
+        await hass.async_block_till_done()
+        weight, water, level = _WATER_STEPS[hms]
+        assert _state(hass, "sensor.dockstream_weight_on_scale") == weight, hms
+        expected = (water, level) if water else ("unknown", "unknown")
+        actual = (
+            _state(hass, "sensor.dockstream_water"),
+            _state(hass, "sensor.dockstream_water_level"),
+        )
+        assert actual == expected, hms
+        low = _state(hass, "binary_sensor.dockstream_water_low")
+        assert low == (
+            STATE_UNKNOWN if level is None else STATE_ON if level != "ok" else STATE_OFF
+        ), hms
+        seen.add(hms)
+    assert seen == set(_WATER_STEPS)
+
+
+async def test_pump_stop_threshold_from_the_cloud(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient
+) -> None:
+    """lackWater comes only in DEVICE_CONFIG_SYNC; its lowWater is ignored."""
+    await _setup(hass)
+    async_fire_mqtt_message(hass, EVENT_POST, _scale(1528, 1797450000000))
+    await hass.async_block_till_done()
+    # 900 g of water: above the pump stop at 850 g.
+    assert _state(hass, "sensor.dockstream_water_level") == "low"
+
+    sync = {
+        "cmd": "DEVICE_CONFIG_SYNC",
+        "msgId": "sync",
+        "lowWater": 1100,
+        "lackWater": 950,
+    }
+    service_sub = f"dl/{FOUNTAIN_MODEL}/{FOUNTAIN_SERIAL}/device/service/sub"
+    async_fire_mqtt_message(hass, service_sub, json.dumps(sync))
+    await hass.async_block_till_done()
+    level = hass.states.get("sensor.dockstream_water_level")
+    assert level is not None
+    assert level.state == "too_low"
+    assert level.attributes["low_water"] == 1032
+    assert level.attributes["pump_stop"] == 950
+
+
 async def test_water_low(hass: HomeAssistant, mqtt_mock: MqttMockHAClient) -> None:
     await _setup(hass)
     entity_id = "binary_sensor.dockstream_water_low"
 
-    async_fire_mqtt_message(hass, EVENT_POST, _scale(1000, 1797450000000))
+    async_fire_mqtt_message(hass, EVENT_POST, _scale(1600, 1797450000000))
     await hass.async_block_till_done()
     assert _state(hass, entity_id) == STATE_ON
 
-    # Threshold lowered in the app.
-    push = {"cmd": "ATTR_PUSH_EVENT", "msgId": "low", "lowWater": 900}
-    async_fire_mqtt_message(hass, EVENT_POST, json.dumps(push))
-    await hass.async_block_till_done()
-    assert _state(hass, entity_id) == STATE_OFF
-
-    # Threshold raised from Home Assistant: sent alone, shown at once.
+    # Threshold lowered from Home Assistant: sent alone, shown at once.
     sent = answer_commands(hass, mqtt_mock, iter([0]), SERVICE_POST)
     await hass.services.async_call(
         NUMBER_DOMAIN,
         SERVICE_SET_VALUE,
         {
             ATTR_ENTITY_ID: "number.dockstream_low_water_threshold",
-            ATTR_VALUE: 1200,
+            ATTR_VALUE: 900,
         },
         blocking=True,
     )
-    assert commands(sent, "ATTR_SET_SERVICE") == [{"lowWater": 1200}]
-    assert _state(hass, "number.dockstream_low_water_threshold") == "1200.0"
-    assert _state(hass, entity_id) == STATE_ON
+    assert commands(sent, "ATTR_SET_SERVICE") == [{"lowWater": 900}]
+    assert _state(hass, "number.dockstream_low_water_threshold") == "900.0"
+    assert _state(hass, entity_id) == STATE_OFF
 
     # Container lifted: the scale says nothing about the water.
     async_fire_mqtt_message(hass, EVENT_POST, _scale(0, 1797450001000))
     await hass.async_block_till_done()
     assert _state(hass, entity_id) == STATE_UNKNOWN
+    assert _state(hass, "sensor.dockstream_water") == "unknown"
 
 
 async def test_filter_reset(

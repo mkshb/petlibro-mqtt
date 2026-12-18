@@ -4,9 +4,10 @@ Observed on one fountain (hardware 1.0.0) on firmware 0.3.29 and, after the
 app's update, 0.3.62. A capture proxy sat between the fountain and the
 PETLIBRO cloud and forwarded everything, so the app kept working. Sanitized
 copies: `tests/fixtures/plwf116_capture.jsonl` (0.3.29: every setting in the
-app, filter reset, container lifted, taken off the dock, water taken out) and
+app, filter reset, container lifted, taken off the dock, water taken out),
 `tests/fixtures/plwf116_update.jsonl` (the update, 0.3.62, scale
-calibration).
+calibration) and `tests/fixtures/plwf116_water.jsonl` (0.3.62 behind the
+integration's relay: the water level tests below).
 
 Most of the framing is the same as on the Luma, see [protocol.md](protocol.md):
 topics `dl/PLWF116/<serial>/device/<channel>/<post|sub>`, `cmd`, `msgId`,
@@ -69,7 +70,7 @@ the answers to Home Assistant's own state requests local.
 | `useWaterType` | Pump mode: 0 continuous flow, 2 pet-sensing flow (the app's names). smcneece saw 1 (intermittent) on other fountains; the app offered only 0 and 2 here. |
 | `sensingWaterDuration` | 45 here; with pet-sensing flow presumably how long the pump runs after a detection (unconfirmed). |
 | `radarGain`, `radarSensingThreshold` | 5 and 45; not changed in the app. |
-| `lowWater` | Warning threshold in grams (1100, then 1032 after a change in the app), compared with `weight` (container included: about 1880 g full). The app sets it from 0 to 3000 g and shows three ranges: above it "all good", from its "almost empty" threshold (650 g there) up to it "low water", below that "almost empty". The fountain keeps the value across restarts, although the cloud sends `lowWater` 1100 in `DEVICE_CONFIG_SYNC` on every connect. The "almost empty" threshold never reached the fountain in the captures. The integration's "water low" sensor uses `lowWater`. |
+| `lowWater` | Low-water threshold in grams of water (1100, then 1032 after a change in the app), see Water level. The app sets it from 0 to 3000 g. The fountain keeps the value across restarts, although the cloud sends `lowWater` 1100 in `DEVICE_CONFIG_SYNC` on every connect. |
 | `coolingEnable`, `MaxContinuousDuration`, `coolingIntervalTime` | New in 0.3.62: 1, 300, 60. Looks like pump protection; the app shows no option for it. |
 
 ### Scale and radar: `WATER_CAP_EVENT` (event/post)
@@ -85,13 +86,51 @@ the answers to Home Assistant's own state requests local.
   45 samples from then on; nothing for minutes otherwise.
 - `weight` is grams on the scale with the container. Lifted: `weight` 0 and
   `weightPercent` 10. Firmware 0.3.62 sends that at once as a batch of one.
-- `weightPercent` stayed at 60 with water in it (another owner saw 70): not a
-  fill level.
+- `weightPercent` is a coarse level of `weight` in steps of 10 out of
+  3000 g, changing a little late: 20 at 635 g (the empty container), 40 at
+  1108-1352 g, 50 at 1440-1652 g, 60 at 1821-2097 g, 70 at 2130-2445 g,
+  80 at 2627-2754 g, 90 at 2986-3110 g. It stays put while the weight barely
+  moves, which is why it looked fixed at first.
+- When `weightPercent` changes, and when the water level turns too low (see
+  below), the fountain sends one sample at once, outside the 45 s rhythm.
+- After the container was touched, lifted or filled, the fountain sends no
+  samples for up to about 1.5 minutes, until the scale is steady.
 - `radarDetected` was true for 2 s while a hand was in front of it for about
   10 s.
 - There is no drink or weight event. Taking 39 g out with a cup: the weight
   rose while pressing on it, then settled about 5 s later.
 - The first batch after a restart can hold older samples kept from before.
+
+## Water level
+
+The fountain decides by itself whether there is enough water, and shows it
+with its light: off when all is well, yellow when the water is low (the pump
+runs), red when it is too low (the pump stops). It sends nothing about it.
+Measured on 0.3.62 by taking water out and pouring it in step by step while
+watching the light (`plwf116_water.jsonl`):
+
+| Light | Pump | Scale (`weight`) | Water (`weight` − 628 g) |
+|-------|------|------------------|--------------------------|
+| off | runs | 1662 g and more | from `lowWater` (1032 g) |
+| yellow | runs | 1481-1651 g | from `lackWater` (850 g) |
+| red | stops | 1474 g and less | below `lackWater` |
+
+- The boundaries were between 1651 and 1662 g and between 1474 and 1481 g on
+  the scale. With `lowWater` 1032 and `lackWater` 850 both fit a container
+  of 625-630 g. The empty container (wet filter) weighed 635-637 g.
+- Raising `lowWater` to 1200 at 1662 g turned the light yellow at once; back
+  at 1032 it went off.
+- No hysteresis: the pump stopped below 1481 g and ran again at 1481 and
+  1502 g.
+- When the light turns red the fountain sends one scale sample at once. While
+  it is red the 45 s batches stop.
+- `lackWater` (850) comes only in the cloud's `DEVICE_CONFIG_SYNC` on
+  connect. The app shows a third range "almost empty" below 650 g; that
+  value never reaches the fountain and does not stop the pump.
+- The app computes its own state, and differently: with 700 g of water
+  (1337 g on the scale) it already showed "not enough water" while the
+  fountain was yellow and pumping. Its "2 days left" is the cloud's
+  estimate; nothing of it reaches the fountain.
 
 ## Commands (cloud → device, `service/sub`)
 
@@ -104,7 +143,9 @@ app sends related fields along:
 - Pump mode: `useWaterType` with `useWaterInterval` (15), `useWaterDuration`
   (15) and `sensingWaterDuration` (45).
 - Pump: `waterStopSwitch` true/false.
-- Low-water threshold: `lowWater` with the light window.
+- Low-water threshold: `lowWater`, with the light window on 0.3.29, alone on
+  0.3.62. The app's slider sends values while it is dragged (1035 before
+  1032), and once an `ATTR_SET_SERVICE` without fields.
 - Filter reset: `filterNextReplacementTimestamp` with a date the app
   computes; the fountain does not count by itself. The interval (1 to 60
   days in the app) stays in the cloud. Reset on 16 Dec at 19:05 local time
@@ -117,7 +158,8 @@ app sends related fields along:
 Scale calibration (0.3.62): with the container lifted the app sends
 `WEIGHT_CLR_SERVICE` with `threshold` 550. The fountain answers three times
 with the same `msgId`: `code` 0, `code` 3001, then `code` 3003 with `msg`
-`zero_standar_bcd:<number>`.
+`zero_standar_bcd:<number>` (8759992, two days later 8760426). The scale
+moved by 2-4 g. It works the same through the integration's relay.
 
 ## Firmware update (`ota/sub`, `ota/post`)
 

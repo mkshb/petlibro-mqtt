@@ -40,5 +40,10 @@ FIXTURE_FOUNTAIN = FIXTURES / "plwf116_capture.jsonl"
 # The same fountain: update to firmware 0.3.62 (OTA_*), restart, scale
 # calibration (WEIGHT_CLR_SERVICE), pump mode changed, power cycled.
 FIXTURE_FOUNTAIN_UPDATE = FIXTURES / "plwf116_update.jsonl"
+# The same fountain on 0.3.62, behind the integration's relay: water taken
+# out and poured in step by step while watching its light, the empty
+# container on the scale, a scale calibration, the low-water threshold
+# changed in the app. See docs/protocol-fountain.md, "Water level".
+FIXTURE_FOUNTAIN_WATER = FIXTURES / "plwf116_water.jsonl"
 FOUNTAIN_SERIAL = "WF0402030000DEADBEEF"
 FOUNTAIN_MODEL = "PLWF116"

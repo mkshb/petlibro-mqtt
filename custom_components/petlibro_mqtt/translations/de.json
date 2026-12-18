@@ -173,6 +173,17 @@
       },
       "last_presence": {
         "name": "Zuletzt am Brunnen"
+      },
+      "water_amount": {
+        "name": "Wassermenge"
+      },
+      "water_level": {
+        "name": "Wasserstand",
+        "state": {
+          "ok": "Ausreichend",
+          "low": "Niedrig",
+          "too_low": "Zu wenig, Pumpe aus"
+        }
       }
     },
     "binary_sensor": {

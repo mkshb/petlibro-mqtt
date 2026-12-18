@@ -58,8 +58,9 @@ For the Luma:
 
 For the Dockstream 2 Cordless:
 
-- **State**: weight on the scale, water low (below the threshold set in
-  the app), water container removed, battery level and state, power supply
+- **State**: water in the container and the fountain's water level (ok,
+  low, or too low with the pump stopped, as its light shows), weight on the
+  scale, water container removed, battery level and state, power supply
   (dock or battery), when the radar last saw a pet, filter replacement,
   Wi-Fi signal.
 - **Settings**: pump on/off, pump mode (continuous or pet-sensing flow),
@@ -300,14 +301,16 @@ title: Litter box         # optional
 *Add card* → *PETLIBRO fountain (MQTT)* → choose the fountain (with only
 one it is already selected). On top the state (water flowing, pump off,
 water container removed, offline) and *On battery* while the fountain is off
-its dock; then when the radar last saw a pet, the scale, battery and filter;
+its dock, or *Too little water, pump off*; then when the radar last saw a
+pet, the water, battery and filter;
 pump and light as switches (filled while on); below the pump mode, the
 light hours with start and end, the low-water threshold, the filter
 reminder light, the filter interval and the filter reset.
 
-The scale shows grams with the container, as the fountain reports them, and
-turns into a warning with *low* while the water is below the threshold. Tap
-a tile or the state for the entity's details and history.
+The water tile shows grams of water without the container, as the fountain
+counts them, and turns into a warning with *low* or *too low* like the
+fountain's light. Tap a tile or the state for the entity's details and
+history.
 
 | Option | Meaning |
 |---|---|

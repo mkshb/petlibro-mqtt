@@ -12,12 +12,13 @@ const CARD_TAG = "petlibro-mqtt-fountain-card";
 // role -> [entity domain, translation_key] of this integration
 const ROLES = {
   weight: ["sensor", "water_weight"],
+  waterAmount: ["sensor", "water_amount"],
+  waterLevel: ["sensor", "water_level"],
   battery: ["sensor", "battery"],
   batteryState: ["sensor", "battery_state"],
   lastSeen: ["sensor", "last_presence"],
   filter: ["sensor", "filter_replacement"],
   removed: ["binary_sensor", "water_container_removed"],
-  waterLow: ["binary_sensor", "water_low"],
   plugged: ["binary_sensor", "plugged_in"],
   pump: ["switch", "pump"],
   light: ["switch", "light"],
@@ -40,7 +41,7 @@ const BAD = new Set(["unavailable", "unknown", ""]);
 const LOW_BATTERY = 20;
 
 const EN = {
-  water: "Scale", battery: "Battery", filter: "Filter",
+  water: "Water", battery: "Battery", filter: "Filter",
   ok: "OK", unknown: "Unknown", due: "Due", inDays: "in {n} d", today: "today", removed: "Removed", charging: "Charging",
   lastSeen: "Last visit {t}", noVisit: "No visit seen yet", offline: "Offline",
   pump: "Pump", light: "Light", isOn: "on", isOff: "off",
@@ -49,12 +50,12 @@ const EN = {
   cfgDevice: "Device", cfgName: "Name (optional)", cfgImage: "Picture URL (optional)",
   gPump: "Pump", gLight: "Light", gDevice: "Device",
   mode: "Mode", enabled: "Enabled", hours: "Hours", start: "Start", end: "End",
-  low: "low", reset: "Reset",
+  low: "low", tooLow: "too low", noWater: "Too little water, pump off", reset: "Reset",
 };
 type Text = Record<keyof typeof EN, string>;
 type TextKey = keyof Text;
 const DE: Text = {
-  water: "Waage", battery: "Akku", filter: "Filter",
+  water: "Wasser", battery: "Akku", filter: "Filter",
   ok: "OK", unknown: "Unbekannt", due: "Fällig", inDays: "in {n} T.", today: "heute", removed: "Abgenommen", charging: "Lädt",
   lastSeen: "Zuletzt besucht {t}", noVisit: "Noch kein Besuch gesehen", offline: "Offline",
   pump: "Pumpe", light: "Licht", isOn: "an", isOff: "aus",
@@ -63,7 +64,7 @@ const DE: Text = {
   cfgDevice: "Gerät", cfgName: "Name (optional)", cfgImage: "Bild-URL (optional)",
   gPump: "Pumpe", gLight: "Licht", gDevice: "Gerät",
   mode: "Modus", enabled: "Aktiv", hours: "Zeitraum", start: "Beginn", end: "Ende",
-  low: "wenig", reset: "Zurücksetzen",
+  low: "wenig", tooLow: "zu wenig", noWater: "Zu wenig Wasser, Pumpe aus", reset: "Zurücksetzen",
 };
 const TEXT = { en: EN as Text, de: DE };
 
@@ -298,19 +299,25 @@ class PetlibroMqttFountainCard extends HTMLElement implements States {
     this._online = !!weight && weight.state !== "unavailable";
     const removed = this._flag("removed") === true;
     const pumpOn = this.on("pump");
+    // The fountain's own water state (its light): low, or too low with the
+    // pump stopped.
+    const waterLevel = removed ? undefined : this._st("waterLevel")?.state;
+    const tooLow = waterLevel === "too_low";
+    const low = tooLow || waterLevel === "low";
 
     // Picture: an own picture if configured, else the water drop.
     const picture = this._config.image
       ? `<img src="${esc(this._config.image)}" alt="">`
       : `<div class="drop"><ha-icon icon="${removed ? "mdi:cup-off-outline" : "mdi:water"}"></ha-icon></div>`;
-    const dot = !this._online ? "off" : removed ? "warn" : pumpOn ? "busy" : "ok";
-    const stateText = !this._online ? t.offline : removed ? t.containerOff : pumpOn ? t.flowing : t.stopped;
+    const dot = !this._online ? "off" : removed ? "warn" : tooLow ? "err" : pumpOn ? "busy" : "ok";
+    const stateText = !this._online ? t.offline : removed ? t.containerOff : tooLow ? t.noWater : pumpOn ? t.flowing : t.stopped;
+    const stateInfo = removed ? "removed" : tooLow ? "waterLevel" : "pump";
     const unplugged = this._flag("plugged") === false;
     const hero = `
       <div class="pic ${this._config.image ? "photo" : ""}">
         ${picture}
         <div class="chips">
-          <button class="chip state" data-info="${removed ? "removed" : "pump"}"><span class="dot ${dot}"></span>${esc(stateText)}</button>
+          <button class="chip state" data-info="${stateInfo}"><span class="dot ${dot}"></span>${esc(stateText)}</button>
           ${this._online && unplugged ? `<button class="chip power" data-info="plugged"><ha-icon icon="mdi:battery-outline"></ha-icon>${esc(t.onBattery)}</button>` : ""}
         </div>
       </div>`;
@@ -324,9 +331,11 @@ class PetlibroMqttFountainCard extends HTMLElement implements States {
       </div>`;
 
     // Tiles. Unknown is shown as unknown, never as OK.
-    const grams = weight && !BAD.has(weight.state) ? this._fmt("weight") : null;
-    const low = !removed && this.on("waterLow");
-    const waterValue = removed ? t.removed : grams === null ? t.unknown : low ? `${grams} · ${t.low}` : grams;
+    // Water without the container where the integration knows it, else the scale.
+    const waterRole: Role = map.waterAmount ? "waterAmount" : "weight";
+    const water = this._st(waterRole);
+    const grams = water && !BAD.has(water.state) ? this._fmt(waterRole) : null;
+    const waterValue = removed ? t.removed : grams === null ? t.unknown : low ? `${grams} · ${tooLow ? t.tooLow : t.low}` : grams;
     const level = Number(this._st("battery")?.state);
     const charging = this.is("batteryState", "charging");
     const batteryValue = Number.isFinite(level) && this._ok("battery") ? `${Math.round(level)} %${charging ? ` · ${t.charging}` : ""}` : t.unknown;
@@ -340,7 +349,7 @@ class PetlibroMqttFountainCard extends HTMLElement implements States {
     }
     const tiles = `
       <div class="tiles">
-        ${this._tile("weight", t.water, waterValue, removed || low, !removed && grams === null)}
+        ${this._tile(waterRole, t.water, waterValue, removed || low, !removed && grams === null)}
         ${this._tile("battery", t.battery, batteryValue, Number.isFinite(level) && level < LOW_BATTERY && !charging, batteryValue === t.unknown)}
         ${this._tile("filter", t.filter, filterValue, filterWarn)}
       </div>`;
@@ -426,6 +435,7 @@ const STYLE = `
   .dot.ok { background: var(--success-color, #43a047); }
   .dot.busy { background: #b3e5fc; }
   .dot.warn { background: var(--warning-color, #ffa600); }
+  .dot.err { background: var(--error-color, #db4437); }
   .dot.off { background: var(--disabled-color, #9e9e9e); }
   .body { padding: 14px 16px 12px; display: flex; flex-direction: column; gap: 12px; }
   .head { display: flex; align-items: center; gap: 12px; }

@@ -173,6 +173,17 @@
       },
       "last_presence": {
         "name": "Last seen at the fountain"
+      },
+      "water_amount": {
+        "name": "Water"
+      },
+      "water_level": {
+        "name": "Water level",
+        "state": {
+          "ok": "OK",
+          "low": "Low",
+          "too_low": "Too low, pump off"
+        }
       }
     },
     "binary_sensor": {

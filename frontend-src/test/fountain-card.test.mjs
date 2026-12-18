@@ -17,7 +17,8 @@ function hassWithFountain() {
   add("sensor.dockstream_filter", iso(NOW + 10.5 * 86400e3), "filter_replacement");
   add("binary_sensor.dockstream_container", "off", "water_container_removed");
   add("binary_sensor.dockstream_power", "on", "plugged_in");
-  add("binary_sensor.dockstream_water_low", "off", "water_low");
+  add("sensor.dockstream_water", "1165", "water_amount", { unit_of_measurement: "g" });
+  add("sensor.dockstream_water_level", "ok", "water_level");
   add("number.dockstream_low_water", "1032.0", "low_water_threshold", { min: 0, max: 3000, step: 1, unit_of_measurement: "g" });
   add("number.dockstream_filter_interval", "10", "filter_interval", { min: 1, max: 60, step: 1, unit_of_measurement: "d" });
   add("button.dockstream_filter_reset", "unknown", "filter_reset");
@@ -36,7 +37,7 @@ test("status, tiles and the switches of a fountain on its dock", async () => {
   const card = await mount(window, "fountain", {}, hassWithFountain());
   assert.equal($(card, ".name").textContent, "Dockstream");
   assert.equal($(card, ".sub").textContent, "Last visit 10 minutes ago");
-  assert.deepEqual(texts(card, ".tile .tvalue"), ["1793", "100 %", "in 11 d"]);
+  assert.deepEqual(texts(card, ".tile .tvalue"), ["1165", "100 %", "in 11 d"]);
   assert.equal($$(card, ".tile.warn").length, 0);
   assert.equal($(card, ".chip.state").textContent.trim(), "Flowing");
   assert.equal($(card, ".chip.power"), null);
@@ -94,15 +95,32 @@ test("switches, selects and times call the services", async () => {
   ]);
 });
 
-test("water low warns on the scale tile", async () => {
+test("water low and too low, as the fountain's light", async () => {
   const window = loadCard("fountain");
-  const hass = hassWithFountain().set("binary_sensor.dockstream_water_low", "on");
+  let hass = hassWithFountain().set("sensor.dockstream_water", "900").set("sensor.dockstream_water_level", "low");
   const card = await mount(window, "fountain", {}, hass);
-  assert.equal(texts(card, ".tile .tvalue")[0], "1793 · low");
+  assert.equal(texts(card, ".tile .tvalue")[0], "900 · low");
   assert.equal($$(card, ".tile.warn").length, 1);
-  // Lifted: "Removed", not "low".
+  assert.equal($(card, ".chip.state").textContent.trim(), "Flowing");
+
+  card.hass = hass = hass.set("sensor.dockstream_water", "800").set("sensor.dockstream_water_level", "too_low");
+  assert.equal(texts(card, ".tile .tvalue")[0], "800 · too low");
+  assert.equal($(card, ".chip.state").textContent.trim(), "Too little water, pump off");
+  assert.ok($(card, ".chip.state .dot.err"));
+  $(card, ".chip.state").click();
+
+  // Lifted: "Removed", not "too low".
   card.hass = hass.set("binary_sensor.dockstream_container", "on");
   assert.equal(texts(card, ".tile .tvalue")[0], "Removed");
+});
+
+test("without a water amount the tile shows the scale", async () => {
+  const window = loadCard("fountain");
+  const hass = hassWithFountain();
+  delete hass.entities["sensor.dockstream_water"];
+  delete hass.states["sensor.dockstream_water"];
+  const card = await mount(window, "fountain", {}, hass);
+  assert.equal(texts(card, ".tile .tvalue")[0], "1793");
 });
 
 test("low water threshold, filter interval and reset", async () => {
@@ -130,7 +148,11 @@ test("low water threshold, filter interval and reset", async () => {
 test("offline: switches disabled, nothing claimed", async () => {
   const window = loadCard("fountain");
   const hass = hassWithFountain();
-  const card = await mount(window, "fountain", {}, hass.set("sensor.dockstream_water_weight", "unavailable"));
+  const offline = hass
+    .set("sensor.dockstream_water_weight", "unavailable")
+    .set("sensor.dockstream_water", "unavailable")
+    .set("sensor.dockstream_water_level", "unavailable");
+  const card = await mount(window, "fountain", {}, offline);
   assert.equal($(card, ".sub").textContent, "Offline");
   assert.equal($(card, ".chip.state").textContent.trim(), "Offline");
   assert.ok($$(card, ".action").every((b) => b.disabled));

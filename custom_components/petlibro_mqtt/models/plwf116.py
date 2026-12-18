@@ -112,21 +112,52 @@ def _plugged_in(state: DeviceState) -> bool | None:
     return None
 
 
-def _water_low(state: DeviceState) -> bool | None:
-    """Less water than the warning threshold the app sets (lowWater).
+# The fountain's own rule (measured, docs/protocol-fountain.md): water = scale
+# minus about 628 g for the container; from lowWater on all is well, from
+# lackWater on the water is low, below it the pump stops (red light).
+CONTAINER_G = 628
+# lackWater as the cloud sends it in DEVICE_CONFIG_SYNC, for when it was not
+# seen (no relay).
+DEFAULT_LACK_WATER_G = 850
+WATER_OK = "ok"
+WATER_LOW = "low"
+WATER_TOO_LOW = "too_low"
 
-    Both are grams with the container, as the scale reports them (1100 g
-    threshold, about 1880 g full). Unknown while the container is off.
+
+def water_amount(state: DeviceState) -> int | None:
+    """Grams of water in the container, as the fountain counts them.
+
+    Unknown while the container is off the scale.
     """
-    threshold = _int(state.attributes.get("lowWater"))
     weight = state.water.weight
-    if threshold is None or weight is None or state.water.container_removed:
+    if weight is None or state.water.container_removed:
         return None
-    return weight < threshold
+    return max(weight - CONTAINER_G, 0)
 
 
-def _water_low_attributes(state: DeviceState) -> dict[str, Any]:
-    return {"threshold": _int(state.attributes.get("lowWater"))}
+def water_level(state: DeviceState) -> str | None:
+    """The fountain's water state: ok, low, or too low (pump stopped)."""
+    water = water_amount(state)
+    low = _int(state.attributes.get("lowWater"))
+    if water is None or low is None:
+        return None
+    lack = _int(state.attributes.get("lackWater"))
+    if water < (lack if lack is not None else DEFAULT_LACK_WATER_G):
+        return WATER_TOO_LOW
+    return WATER_LOW if water < low else WATER_OK
+
+
+def _water_low(state: DeviceState) -> bool | None:
+    level = water_level(state)
+    return None if level is None else level != WATER_OK
+
+
+def _water_thresholds(state: DeviceState) -> dict[str, Any]:
+    lack = _int(state.attributes.get("lackWater"))
+    return {
+        "low_water": _int(state.attributes.get("lowWater")),
+        "pump_stop": lack if lack is not None else DEFAULT_LACK_WATER_G,
+    }
 
 
 def filter_due(today: date, days: int) -> datetime:
@@ -229,6 +260,22 @@ SENSORS: tuple[PetlibroSensorDescription, ...] = (
         value_fn=lambda state: state.water.weight,
     ),
     PetlibroSensorDescription(
+        key="water_amount",
+        translation_key="water_amount",
+        device_class=SensorDeviceClass.WEIGHT,
+        native_unit_of_measurement=UnitOfMass.GRAMS,
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=water_amount,
+    ),
+    PetlibroSensorDescription(
+        key="water_level",
+        translation_key="water_level",
+        device_class=SensorDeviceClass.ENUM,
+        options=[WATER_OK, WATER_LOW, WATER_TOO_LOW],
+        value_fn=water_level,
+        attributes_fn=_water_thresholds,
+    ),
+    PetlibroSensorDescription(
         key="battery",
         translation_key="battery",
         device_class=SensorDeviceClass.BATTERY,
@@ -283,7 +330,7 @@ BINARY_SENSORS: tuple[PetlibroBinarySensorDescription, ...] = (
         translation_key="water_low",
         device_class=BinarySensorDeviceClass.PROBLEM,
         value_fn=_water_low,
-        attributes_fn=_water_low_attributes,
+        attributes_fn=_water_thresholds,
     ),
     PetlibroBinarySensorDescription(
         key="plugged_in",
