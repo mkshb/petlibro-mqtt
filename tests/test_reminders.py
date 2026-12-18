@@ -22,8 +22,9 @@ from tests.fake_device import answer_commands, commands
 from tests.replay import FIXTURE_FOUNTAIN, FOUNTAIN_MODEL, FOUNTAIN_SERIAL, load_capture
 
 SERVICE_POST = f"dl/{FOUNTAIN_MODEL}/{FOUNTAIN_SERIAL}/device/service/post"
-# The capture's filter is due on 27 Dec 00:00 local time.
-FILTER_DUE = "2026-12-26 23:00:00+00:00"
+# The capture's fountain has 27 Dec: the filter is due on 30 Dec 00:00 local
+# time, as the app counts.
+FILTER_DUE = "2026-12-29 23:00:00+00:00"
 
 
 async def _setup(hass: HomeAssistant, replay: bool = True) -> MockConfigEntry:
@@ -77,8 +78,8 @@ async def test_filter_due_raises_an_issue_at_the_due_time(
     assert issue.severity is ir.IssueSeverity.WARNING
     assert issue.translation_placeholders == {
         "name": "Dockstream",
-        "date": "2026-12-27",
-        "days": "10",
+        "date": "2026-12-30",
+        "days": "14",
     }
 
 
@@ -88,7 +89,7 @@ async def test_filter_reset_from_the_issue(
     freezer: FrozenDateTimeFactory,
 ) -> None:
     """Confirming the fix flow resets the filter on the fountain."""
-    freezer.move_to("2026-12-28 09:00:00+00:00")
+    freezer.move_to("2026-12-31 09:00:00+00:00")
     entry = await _setup(hass)
     issue = _issue(hass, "filter_due", entry)
     assert issue is not None
@@ -96,9 +97,9 @@ async def test_filter_reset_from_the_issue(
 
     result = await _fix(hass, issue.issue_id)
     assert result["type"] == "create_entry"
-    # 10 days from 28 Dec: due 8 Jan 00:00 local time.
+    # 14 days from 31 Dec: due on 14 Jan, the fountain gets 11 Jan 00:00.
     assert commands(sent, "ATTR_SET_SERVICE") == [
-        {"filterNextReplacementTimestamp": 1799362800000}
+        {"filterNextReplacementTimestamp": 1799622000000}
     ]
     await hass.async_block_till_done()
     assert _issue(hass, "filter_due", entry) is None
@@ -110,7 +111,7 @@ async def test_filter_reset_refused(
     freezer: FrozenDateTimeFactory,
 ) -> None:
     """A refused reset keeps the issue and says so in the flow."""
-    freezer.move_to("2026-12-28 09:00:00+00:00")
+    freezer.move_to("2026-12-31 09:00:00+00:00")
     entry = await _setup(hass)
     issue = _issue(hass, "filter_due", entry)
     assert issue is not None
@@ -139,8 +140,8 @@ async def test_cleaning_reminder_issue(
     )
     assert _issue(hass, "cleaning_due", entry) is None
 
-    # 7 days: due at the midnight after 25 Dec.
-    freezer.move_to("2026-12-25 23:00:00+00:00")
+    # 7 days: due on 25 Dec.
+    freezer.move_to("2026-12-24 23:00:00+00:00")
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
     issue = _issue(hass, "cleaning_due", entry)
@@ -154,14 +155,14 @@ async def test_cleaning_reminder_issue(
     assert _issue(hass, "cleaning_due", entry) is None
     assert mqtt_mock.async_publish.call_count == published
     assert hass.states.get("sensor.dockstream_cleaning_due").state == (
-        "2027-01-02T23:00:00+00:00"
+        "2026-12-31T23:00:00+00:00"
     )
 
 
 async def test_issues_go_with_the_entry(
     hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory
 ) -> None:
-    freezer.move_to("2026-12-28 09:00:00+00:00")
+    freezer.move_to("2026-12-31 09:00:00+00:00")
     entry = await _setup(hass)
     assert _issue(hass, "filter_due", entry) is not None
     assert await hass.config_entries.async_unload(entry.entry_id)

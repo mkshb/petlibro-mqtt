@@ -65,12 +65,16 @@ _LIGHT_EDGES = ("lightingStartTime", "lightingEndTime")
 _DAY_MINUTES = 24 * 60
 
 # The filter interval is kept in the cloud by the app (1 to 60 days, the
-# same for cleaning); the fountain only gets the due date. 10 days matches
-# the capture.
+# same for cleaning). The app counts the filter as due at midnight, the
+# interval after the reset day, and gives the fountain a date 3 days earlier
+# (filterNextReplacementTimestamp), presumably when its reminder light comes
+# on (docs/protocol-fountain.md, "Filter").
 FILTER_INTERVAL = "filter_interval"
+FILTER_REMINDER_LEAD_DAYS = 3
 _FILTER_DAYS_MIN = 1
 _FILTER_DAYS_MAX = 60
-_FILTER_DAYS_DEFAULT = 10
+# The app's value on the fountain measured.
+_FILTER_DAYS_DEFAULT = 14
 # The cleaning reminder lives only in the cloud: nothing of it reaches the
 # fountain. Home Assistant keeps its own, with the app's range.
 CLEANING_INTERVAL = "cleaning_interval"
@@ -167,30 +171,57 @@ def _water_thresholds(state: DeviceState) -> dict[str, Any]:
     }
 
 
-def filter_due(today: date, days: int) -> datetime:
-    """When a filter replaced today is due, as the app computes it: the
-    midnight after the last day (replaced on 16 Dec with 10 days: due
-    27 Dec 00:00 local time)."""
-    return dt_util.start_of_local_day(today + timedelta(days=days + 1))
+def due_after(today: date, days: int) -> datetime:
+    """Due after a reset today, as the app counts: midnight (local time),
+    `days` after the reset day."""
+    return dt_util.start_of_local_day(today + timedelta(days=days))
 
 
-def _due_ms(coordinator: PetlibroCoordinator, interval_key: str, default: int) -> int:
-    """Due date in ms for a reset now, with the interval kept in Home Assistant."""
-    days = coordinator.local_settings.get(interval_key)
+def filter_reminder_from(today: date, days: int) -> datetime:
+    """The date the app gives the fountain for a filter reset today:
+    3 days before the filter is due (reset on 18 Dec with 14 days: 29 Dec
+    00:00 local time, due 1 Jan)."""
+    return dt_util.start_of_local_day(
+        today + timedelta(days=days - FILTER_REMINDER_LEAD_DAYS)
+    )
+
+
+def filter_due(state: DeviceState) -> datetime | None:
+    """When the filter is due: the fountain's date plus the 3 days."""
+    reminder = _ms_to_datetime(state.attributes.get("filterNextReplacementTimestamp"))
+    if reminder is None:
+        return None
+    day = dt_util.as_local(reminder).date()
+    return dt_util.start_of_local_day(day + timedelta(days=FILTER_REMINDER_LEAD_DAYS))
+
+
+def _filter_attributes(state: DeviceState) -> dict[str, Any]:
+    reminder = _ms_to_datetime(state.attributes.get("filterNextReplacementTimestamp"))
+    return {"reminder_from": reminder.isoformat() if reminder else None}
+
+
+def _interval(coordinator: PetlibroCoordinator, key: str, default: int) -> int:
+    """The interval kept in Home Assistant, within the app's range."""
+    days = coordinator.local_settings.get(key)
     if not isinstance(days, int | float) or isinstance(days, bool):
         days = default
-    days = min(max(int(days), _FILTER_DAYS_MIN), _FILTER_DAYS_MAX)
-    return int(filter_due(dt_util.now().date(), days).timestamp()) * 1000
+    return min(max(int(days), _FILTER_DAYS_MIN), _FILTER_DAYS_MAX)
+
+
+def _ms(moment: datetime) -> int:
+    return int(moment.timestamp()) * 1000
 
 
 async def _reset_filter(coordinator: PetlibroCoordinator) -> None:
-    due = _due_ms(coordinator, FILTER_INTERVAL, _FILTER_DAYS_DEFAULT)
-    await coordinator.async_set({"filterNextReplacementTimestamp": due})
+    days = _interval(coordinator, FILTER_INTERVAL, _FILTER_DAYS_DEFAULT)
+    reminder = filter_reminder_from(dt_util.now().date(), days)
+    await coordinator.async_set({"filterNextReplacementTimestamp": _ms(reminder)})
 
 
 async def _reset_cleaning(coordinator: PetlibroCoordinator) -> None:
-    due = _due_ms(coordinator, CLEANING_INTERVAL, _CLEANING_DAYS_DEFAULT)
-    coordinator.async_set_local_setting(CLEANING_DUE, due)
+    days = _interval(coordinator, CLEANING_INTERVAL, _CLEANING_DAYS_DEFAULT)
+    due = due_after(dt_util.now().date(), days)
+    coordinator.async_set_local_setting(CLEANING_DUE, _ms(due))
 
 
 def _cleaning_due(settings: dict[str, Any]) -> datetime | None:
@@ -200,9 +231,7 @@ def _cleaning_due(settings: dict[str, Any]) -> datetime | None:
 REMINDERS: tuple[PetlibroReminderDescription, ...] = (
     PetlibroReminderDescription(
         key="filter_due",
-        due_fn=lambda coordinator: _ms_to_datetime(
-            coordinator.data.attributes.get("filterNextReplacementTimestamp")
-        ),
+        due_fn=lambda coordinator: filter_due(coordinator.data),
         reset_fn=_reset_filter,
         interval_key=FILTER_INTERVAL,
         default_interval=_FILTER_DAYS_DEFAULT,
@@ -341,9 +370,8 @@ SENSORS: tuple[PetlibroSensorDescription, ...] = (
         key="filter_replacement",
         translation_key="filter_replacement",
         device_class=SensorDeviceClass.TIMESTAMP,
-        value_fn=lambda state: _ms_to_datetime(
-            state.attributes.get("filterNextReplacementTimestamp")
-        ),
+        value_fn=filter_due,
+        attributes_fn=_filter_attributes,
         available_offline=True,
     ),
     PetlibroSensorDescription(

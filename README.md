@@ -65,9 +65,11 @@ For the Dockstream 2 Cordless:
   Wi-Fi signal.
 - **Settings**: pump on/off, pump mode (continuous or pet-sensing flow),
   light, light hours and window, filter reminder light, low-water threshold.
-- **Filter**: reset after a filter change, with the interval (1 to 60 days)
-  kept in Home Assistant. The app keeps its interval in the cloud; the
-  fountain only gets the due date.
+- **Filter**: when the filter is due, a reset after a filter change and
+  the interval (1 to 60 days, kept in Home Assistant; set it to the app's
+  value). A reset in the app reaches Home Assistant; a reset in Home
+  Assistant reaches the fountain, but the app keeps its own date, because
+  the cloud does not take the date from the fountain.
 - **Cleaning reminder**: when the next cleaning is due, a reset and the
   interval (1 to 60 days). Kept in Home Assistant only: the app's cleaning
   reminder lives in the cloud and never reaches the fountain, so the two

@@ -1,11 +1,12 @@
 """Dockstream 2 Cordless fountain (PLWF116), replayed from captures."""
 
-from datetime import date
+from datetime import date, timedelta
 import json
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from freezegun.api import FrozenDateTimeFactory
+import pytest
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
     async_fire_mqtt_message,
@@ -87,6 +88,7 @@ def _state(hass: HomeAssistant, entity_id: str) -> str:
 async def test_state_after_the_capture(
     hass: HomeAssistant, mqtt_mock: MqttMockHAClient
 ) -> None:
+    await hass.config.async_set_time_zone("Europe/Berlin")
     entry = await _setup(hass)
     # Last part of the capture: taken off the dock, water taken out.
     assert _state(hass, "sensor.dockstream_weight_on_scale") == "1790"
@@ -99,9 +101,12 @@ async def test_state_after_the_capture(
     assert _state(hass, "sensor.dockstream_last_seen_at_the_fountain") == (
         "2026-12-16T18:15:25+00:00"
     )
-    assert _state(hass, "sensor.dockstream_filter_replacement_due") == (
-        "2026-12-26T23:00:00+00:00"
-    )
+    # The fountain has 27 Dec: its reminder starts 3 days before the filter
+    # is due on 30 Dec, as the app counts.
+    filter_due = hass.states.get("sensor.dockstream_filter_replacement_due")
+    assert filter_due is not None
+    assert filter_due.state == "2026-12-29T23:00:00+00:00"
+    assert filter_due.attributes["reminder_from"] == "2026-12-26T23:00:00+00:00"
     assert _state(hass, "switch.dockstream_pump") == STATE_ON
     assert _state(hass, "switch.dockstream_light") == STATE_ON
     assert _state(hass, "switch.dockstream_filter_reminder_light") == STATE_ON
@@ -118,7 +123,7 @@ async def test_state_after_the_capture(
         "pump_stop": 850,
     }
     assert _state(hass, "binary_sensor.dockstream_water_low") == STATE_OFF
-    assert _state(hass, "number.dockstream_filter_replacement_interval") == "10"
+    assert _state(hass, "number.dockstream_filter_replacement_interval") == "14"
     assert _state(hass, "number.dockstream_low_water_threshold") == "1032.0"
 
     device = dr.async_get(hass).async_get_device_by_identifier(
@@ -360,14 +365,38 @@ async def test_filter_reset(
     )
 
     assert commands(sent, "ATTR_SET_SERVICE") == [
-        # What the app sent: 27 Dec 00:00 local time.
+        # 14 days, what the app sent: 27 Dec 00:00 local time.
         {"filterNextReplacementTimestamp": 1798326000000},
-        # 30 days: 16 Jan 00:00 local time.
-        {"filterNextReplacementTimestamp": 1800054000000},
+        # 30 days: 12 Jan 00:00 local time, due on 15 Jan.
+        {"filterNextReplacementTimestamp": 1799708400000},
     ]
     assert _state(hass, "sensor.dockstream_filter_replacement_due") == (
-        "2027-01-15T23:00:00+00:00"
+        "2027-01-14T23:00:00+00:00"
     )
+
+
+@pytest.mark.parametrize(
+    ("reset", "days", "sent"),
+    [
+        # Every date the app sent to the fountain (docs/protocol-fountain.md).
+        (date(2026, 12, 16), 14, "2026-12-27"),
+        (date(2026, 12, 18), 14, "2026-12-29"),
+        (date(2026, 12, 18), 16, "2026-12-31"),
+        (date(2026, 12, 18), 20, "2027-01-04"),
+    ],
+)
+async def test_filter_date_as_the_app_sends_it(
+    hass: HomeAssistant, reset: date, days: int, sent: str
+) -> None:
+    await hass.config.async_set_time_zone("Europe/Berlin")
+    reminder = plwf116.filter_reminder_from(reset, days)
+    assert reminder.isoformat() == f"{sent}T00:00:00+01:00"
+    state = DeviceState(
+        attributes={"filterNextReplacementTimestamp": int(reminder.timestamp()) * 1000}
+    )
+    due = plwf116.filter_due(state)
+    assert due is not None
+    assert due.date() == reset + timedelta(days=days)
 
 
 async def test_filter_interval_is_kept(
@@ -379,7 +408,7 @@ async def test_filter_interval_is_kept(
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     entity_id = "number.dockstream_filter_replacement_interval"
-    assert _state(hass, entity_id) == "10"
+    assert _state(hass, entity_id) == "14"
 
     await hass.services.async_call(
         NUMBER_DOMAIN,
@@ -413,8 +442,8 @@ async def test_cleaning_reminder(
     await hass.services.async_call(
         BUTTON_DOMAIN, SERVICE_PRESS, {ATTR_ENTITY_ID: button}, blocking=True
     )
-    # 7 days from 18 Dec: due at the midnight after 25 Dec, local time.
-    assert _state(hass, due) == "2026-12-25T23:00:00+00:00"
+    # 7 days from 18 Dec: due on 25 Dec, as the app counts.
+    assert _state(hass, due) == "2026-12-24T23:00:00+00:00"
 
     await hass.services.async_call(
         NUMBER_DOMAIN,
@@ -425,12 +454,12 @@ async def test_cleaning_reminder(
     await hass.services.async_call(
         BUTTON_DOMAIN, SERVICE_PRESS, {ATTR_ENTITY_ID: button}, blocking=True
     )
-    assert _state(hass, due) == "2027-01-01T23:00:00+00:00"
+    assert _state(hass, due) == "2026-12-31T23:00:00+00:00"
     assert mqtt_mock.async_publish.call_count == published
 
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
-    assert _state(hass, due) == "2027-01-01T23:00:00+00:00"
+    assert _state(hass, due) == "2026-12-31T23:00:00+00:00"
     assert _state(hass, "number.dockstream_cleaning_interval") == "14"
 
 

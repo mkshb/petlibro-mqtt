@@ -65,7 +65,7 @@ the answers to Home Assistant's own state requests local.
 | `lightAgingType` | 1 always, 2 within the window. |
 | `lightingStartTimeUtc`, `lightingEndTimeUtc`, `lightingTimes` | The window, pushed while `lightAgingType` is 2. `lightingTimes` is its length in minutes (720 for 08:00-20:00). |
 | `filterLedSwitch` | Filter reminder light, 0/1 (the app sends a bool). |
-| `filterNextReplacementTimestamp` | Filter due date (ms). |
+| `filterNextReplacementTimestamp` | 3 days before the filter is due (ms), see Filter. |
 | `waterStopSwitch` | 1 (or true) stops the pump. |
 | `useWaterType` | Pump mode: 0 continuous flow, 2 pet-sensing flow (the app's names). smcneece saw 1 (intermittent) on other fountains; the app offered only 0 and 2 here. |
 | `sensingWaterDuration` | 45 here; with pet-sensing flow presumably how long the pump runs after a detection (unconfirmed). |
@@ -132,6 +132,34 @@ watching the light (`plwf116_water.jsonl`):
   fountain was yellow and pumping. Its "2 days left" is the cloud's
   estimate; nothing of it reaches the fountain.
 
+## Filter
+
+The app keeps the filter in the cloud: the day of the last reset and the
+interval ("cycle", 1 to 60 days). It counts the filter as due at midnight,
+the interval after the reset day ("14 days left" right after a reset with
+14 days). The fountain gets only one date, `filterNextReplacementTimestamp`:
+midnight (local time) of the reset day plus the interval minus 3 days.
+Every date the app sent:
+
+| Reset | Interval | Sent to the fountain | Due in the app |
+|-------|----------|----------------------|----------------|
+| 16 Dec | 14 days | 27 Dec 00:00 | 30 Dec |
+| 18 Dec | 14 days | 29 Dec 00:00 | 1 Jan |
+| 18 Dec | 16 days | 31 Dec 00:00 | 3 Jan |
+| 18 Dec | 20 days | 4 Jan 00:00 | 7 Jan |
+
+- The 3 days are presumably when the fountain's filter reminder light
+  (`filterLedSwitch`) comes on, before the filter is due.
+- The app sends the date whenever it changes: after a reset on another day,
+  and after the interval changed (with the light window along). A reset on
+  the same day with the same interval sends nothing.
+- The cloud does not take the date from the fountain: neither the push after
+  a reset from Home Assistant nor the full state on a restart changes what
+  the app shows. On connect and on restart the cloud does not send its date
+  either. App and fountain can therefore differ.
+- The integration sends a reset the same way (the date alone) and shows the
+  fountain's date plus 3 days as when the filter is due.
+
 ## Commands (cloud → device, `service/sub`)
 
 All `ATTR_SET_SERVICE`, answered with `code` 0 and an `ATTR_PUSH_EVENT`. The
@@ -146,13 +174,8 @@ app sends related fields along:
 - Low-water threshold: `lowWater`, with the light window on 0.3.29, alone on
   0.3.62. The app's slider sends values while it is dragged (1035 before
   1032), and once an `ATTR_SET_SERVICE` without fields.
-- Filter reset: `filterNextReplacementTimestamp` with a date the app
-  computes; the fountain does not count by itself. The interval (1 to 60
-  days in the app) stays in the cloud. Reset on 16 Dec at 19:05 local time
-  gave 27 Dec 00:00 local time, which fits the midnight after the last day
-  with 10 days. The integration computes it that way. The app sent the
-  light window along; the integration sends the date alone, as it does for
-  other settings that the fountain accepted alone.
+- Filter reset and filter interval: `filterNextReplacementTimestamp`, see
+  Filter.
 - Cleaning reminder reset and notifications: nothing reaches the fountain.
   The app sets the cleaning interval like the filter's (1 to 60 days), but
   keeps it and the due date in the cloud. The integration keeps its own
