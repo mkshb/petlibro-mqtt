@@ -41,7 +41,13 @@
       },
       "capture_done": {
         "title": "Login captured",
-        "description": "Device {serial} ({model}) logged in with:\n\n- user name: `{username}`\n- password: `{password}`\n\nAdd this login to your MQTT broker unless it is there already (Mosquitto add-on: Configuration → Logins), then point the router's redirect back at the broker. The device usually connects again by itself; if not, switch it off and on.\n\nWhen you submit, the login is saved with the device for the cloud relay (in the device's options)."
+        "description": "Device {serial} ({model}) logged in with:\n\n- user name: `{username}`\n- password: `{password}`\n\nAdd this login to your MQTT broker unless it is there already (Mosquitto add-on: Configuration → Logins), then point the router's redirect back at the broker. The device usually connects again by itself; if not, switch it off and on.\n\nWhen you submit, the login is saved with the device for the cloud relay (in the device's options).",
+        "data": {
+          "camera_host": "Device address (camera)"
+        },
+        "data_description": {
+          "camera_host": "For the camera picture. Filled in with the address the device connected from. If something between the device and Home Assistant changes the sender (a router's masquerade, a container's port forward), enter the device's own address, or leave it empty and set it later in the options."
+        }
       },
       "reauth_confirm": {
         "title": "Device login refused by the cloud",
@@ -598,6 +604,27 @@
         },
         "error": {
           "reset_failed": "The device did not take the reset. Is it online?"
+        },
+        "abort": {
+          "not_loaded": "The device is not set up (any more)."
+        }
+      }
+    },
+    "camera_address_missing": {
+      "title": "{name}: camera address missing",
+      "description": "The camera of {name} needs the device's IP address in your network; without it there is no picture, live view or recording. Give the device a fixed address in your router, then enter it here or in the device's options (*Device address (camera)*). If you do not use the camera, ignore this notice.",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Camera address of {name}",
+            "description": "The IP address of {name} in your network. Give the device a fixed address in your router (DHCP reservation) so it does not change.",
+            "data": {
+              "camera_host": "Device address (camera)"
+            }
+          }
+        },
+        "error": {
+          "address_required": "Enter the device's address."
         },
         "abort": {
           "not_loaded": "The device is not set up (any more)."

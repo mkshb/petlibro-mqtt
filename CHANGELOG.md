@@ -20,6 +20,9 @@
   - scale calibration, with the water container lifted;
   - the network errors the fountain reports, in the diagnostics;
   - a dashboard card for the fountain.
+- A Luma without a camera address gets a repair notice that asks for it;
+  the address entered there is saved in the options. The login capture
+  suggests the address the device connected from.
 - End-to-end tests for both devices: Home Assistant's real MQTT integration
   against a local broker, a fake device that plays the captures and a fake
   cloud with TLS for the relay (`tests/e2e`, needs `amqtt`).

@@ -315,10 +315,26 @@ class PetlibroMqttConfigFlow(ConfigFlow, domain=DOMAIN):
                 reason="not_supported", description_placeholders={"model": login.model}
             )
         if user_input is not None:
-            return await self._async_save_login(login)
-        self._set_confirm_only()
+            camera_host = _strip(user_input).get(CONF_CAMERA_HOST)
+            return await self._async_save_login(login, camera_host or None)
+        model = MODELS[login.model] if login.model else next(iter(MODELS.values()))
+        if model.has_camera:
+            # Suggested, not saved unless submitted: behind a masquerade or a
+            # container's port forward the sender is not the device.
+            schema = vol.Schema(
+                {
+                    vol.Optional(
+                        CONF_CAMERA_HOST,
+                        description={"suggested_value": login.address},
+                    ): str
+                }
+            )
+        else:
+            self._set_confirm_only()
+            schema = vol.Schema({})
         return self.async_show_form(
             step_id="capture_done",
+            data_schema=schema,
             description_placeholders={
                 "serial": login.serial,
                 "model": login.model or "?",
@@ -327,11 +343,15 @@ class PetlibroMqttConfigFlow(ConfigFlow, domain=DOMAIN):
             },
         )
 
-    async def _async_save_login(self, login: CapturedLogin) -> ConfigFlowResult:
-        credentials = {
+    async def _async_save_login(
+        self, login: CapturedLogin, camera_host: str | None = None
+    ) -> ConfigFlowResult:
+        credentials: dict[str, Any] = {
             CONF_DEVICE_USERNAME: login.username,
             CONF_DEVICE_PASSWORD: login.password,
         }
+        if camera_host:
+            credentials[CONF_CAMERA_HOST] = camera_host
         await self.async_set_unique_id(login.serial)
         if entry := self._async_current_entry_for_unique_id():
             return self.async_update_reload_and_abort(

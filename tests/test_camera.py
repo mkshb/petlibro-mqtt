@@ -12,9 +12,12 @@ from pytest_homeassistant_custom_component.common import (
 from pytest_homeassistant_custom_component.typing import MqttMockHAClient
 
 from homeassistant.components.camera import CameraEntityFeature, async_get_image
+from homeassistant.components.repairs import repairs_flow_manager
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.setup import async_setup_component
 
 from custom_components.petlibro_mqtt.const import (
     CONF_CAMERA_HOST,
@@ -199,3 +202,50 @@ async def test_picture_from_the_running_session(
         image = await async_get_image(hass, CAMERA)
     assert image.content == b"jpeg:nextkey!"
     assert FakeClient.calls == []
+
+
+def _address_issue(hass: HomeAssistant, entry: MockConfigEntry) -> ir.IssueEntry | None:
+    return ir.async_get(hass).async_get_issue(
+        DOMAIN, f"camera_address_missing_{entry.entry_id}"
+    )
+
+
+async def test_no_address_issue_with_address(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient
+) -> None:
+    entry = await _setup(hass, {CONF_CAMERA_HOST: HOST})
+    assert _address_issue(hass, entry) is None
+
+
+async def test_address_entered_from_the_issue(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient
+) -> None:
+    """Without an address a repair notice asks for it; the fix saves it."""
+    entry = await _setup(hass, {})
+    issue = _address_issue(hass, entry)
+    assert issue is not None
+    assert issue.is_fixable
+    assert issue.translation_placeholders == {"name": "Luma"}
+
+    assert await async_setup_component(hass, "repairs", {})
+    manager = repairs_flow_manager(hass)
+    assert manager is not None
+    flow = await manager.async_init(DOMAIN, data={"issue_id": issue.issue_id})
+    assert flow["step_id"] == "init"
+    flow = await manager.async_configure(flow["flow_id"], {CONF_CAMERA_HOST: "  "})
+    assert flow["errors"] == {"base": "address_required"}
+    flow = await manager.async_configure(flow["flow_id"], {CONF_CAMERA_HOST: HOST})
+    assert flow["type"] == "create_entry"
+    await hass.async_block_till_done()
+
+    assert entry.options[CONF_CAMERA_HOST] == HOST
+    assert _address_issue(hass, entry) is None
+
+
+async def test_address_issue_goes_with_the_entry(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient
+) -> None:
+    entry = await _setup(hass, {})
+    assert _address_issue(hass, entry) is not None
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert _address_issue(hass, entry) is None

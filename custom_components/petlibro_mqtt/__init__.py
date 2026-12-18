@@ -9,7 +9,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.helpers.device_registry import DeviceEntry
 
 from .card import async_setup_cards
@@ -23,6 +23,7 @@ from .recorder import Recorder
 from .recordings_api import async_setup_recordings_api
 from .relay import CloudRelay
 from .reminders import Reminders
+from .repairs import CAMERA_ADDRESS_ISSUE, camera_address_issue_id
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -74,6 +75,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         coordinator.recorder = recorder
         await recorder.async_start()
         entry.async_on_unload(recorder.async_stop)
+        _async_camera_address_issue(hass, entry, coordinator)
     if entry.options.get(CONF_CLOUD_RELAY):
         relay = CloudRelay(
             hass,
@@ -90,6 +92,30 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(hub.async_register(coordinator))
     return True
+
+
+def _async_camera_address_issue(
+    hass: HomeAssistant, entry: ConfigEntry, coordinator: PetlibroCoordinator
+) -> None:
+    """Without an address the camera stays silent: say so, until one is set.
+
+    The options flow reloads the entry, so the check runs again then.
+    """
+    issue_id = camera_address_issue_id(entry.entry_id)
+    if coordinator.camera_host:
+        ir.async_delete_issue(hass, DOMAIN, issue_id)
+        return
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        issue_id,
+        is_fixable=True,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key=CAMERA_ADDRESS_ISSUE,
+        translation_placeholders={"name": coordinator.display_name},
+        data={"entry_id": entry.entry_id, "kind": CAMERA_ADDRESS_ISSUE},
+    )
+    entry.async_on_unload(lambda: ir.async_delete_issue(hass, DOMAIN, issue_id))
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

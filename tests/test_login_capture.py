@@ -15,6 +15,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 
 from custom_components.petlibro_mqtt.const import (
+    CONF_CAMERA_HOST,
     CONF_CLOUD_RELAY,
     CONF_DEVICE_PASSWORD,
     CONF_DEVICE_USERNAME,
@@ -26,6 +27,7 @@ from custom_components.petlibro_mqtt.login_capture import (
     MAX_CONNECTIONS,
     CapturedLogin,
     capture_login,
+    device_address,
 )
 from custom_components.petlibro_mqtt.protocol.mqtt_packets import (
     PacketError,
@@ -170,7 +172,23 @@ async def test_capture_times_out() -> None:
         await capture_login(_free_port(), timeout=0.2, host="127.0.0.1")
 
 
-LOGIN = CapturedLogin(SERIAL, USER, PASSWORD, MODEL)
+LOGIN = CapturedLogin(SERIAL, USER, PASSWORD, MODEL, "192.0.2.50")
+
+
+@pytest.mark.parametrize(
+    ("peer", "address"),
+    [
+        (("192.0.2.50", 51234), "192.0.2.50"),
+        (("::ffff:192.0.2.50", 51234, 0, 0), "192.0.2.50"),
+        (("fe80::1%eth0", 51234, 0, 2), "fe80::1"),
+        (("127.0.0.1", 51234), None),
+        (("::1", 51234, 0, 0), None),
+        (None, None),
+        (("not an address", 1), None),
+    ],
+)
+def test_device_address(peer, address) -> None:
+    assert device_address(peer) == address
 
 
 async def _capture_flow(hass: HomeAssistant, outcome) -> dict:
@@ -217,6 +235,10 @@ async def test_capture_creates_device(
         assert result["type"] is FlowResultType.FORM
         assert result["step_id"] == "capture_done"
         assert result["description_placeholders"]["password"] == PASSWORD
+        # The sender is suggested as the camera address, not saved by itself.
+        (field,) = result["data_schema"].schema
+        assert field == CONF_CAMERA_HOST
+        assert field.description == {"suggested_value": "192.0.2.50"}
         result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["data"] == {CONF_MODEL: MODEL, CONF_SERIAL: SERIAL}
@@ -227,15 +249,46 @@ async def test_capture_creates_device(
     }
 
 
+async def test_capture_saves_the_camera_address(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient
+) -> None:
+    with patch("custom_components.petlibro_mqtt.async_setup_entry", return_value=True):
+        result = await _capture_flow(hass, LOGIN)
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_CAMERA_HOST: " 192.0.2.50 "}
+        )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["options"][CONF_CAMERA_HOST] == "192.0.2.50"
+
+
 async def test_capture_updates_existing_device(
     hass: HomeAssistant, mqtt_mock: MqttMockHAClient, config_entry: MockConfigEntry
 ) -> None:
     with patch("custom_components.petlibro_mqtt.async_setup_entry", return_value=True):
         result = await _capture_flow(hass, LOGIN)
-        result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_CAMERA_HOST: "192.0.2.50"}
+        )
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "login_saved"
     assert config_entry.options[CONF_DEVICE_PASSWORD] == PASSWORD
+    assert config_entry.options[CONF_CAMERA_HOST] == "192.0.2.50"
+
+
+async def test_capture_of_a_device_without_camera(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient
+) -> None:
+    """The fountain has no camera: nothing to fill in, only to confirm."""
+    fountain = CapturedLogin(
+        "WF04" + SERIAL[4:], USER, PASSWORD, "PLWF116", "192.0.2.51"
+    )
+    with patch("custom_components.petlibro_mqtt.async_setup_entry", return_value=True):
+        result = await _capture_flow(hass, fountain)
+        assert result["step_id"] == "capture_done"
+        assert not result["data_schema"].schema
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert CONF_CAMERA_HOST not in result["options"]
 
 
 async def test_capture_unknown_model(

@@ -202,7 +202,10 @@ them: Settings → Devices & services → Add integration → PETLIBRO MQTT →
    switch it off and on (see "When changes take effect").
 4. The device logs in; Home Assistant shows the serial number, model, user
    name and password, and saves them with the device (also for the cloud
-   relay). It waits up to 10 minutes.
+   relay). It waits up to 10 minutes. For a device with a camera it suggests
+   the camera address: the address the device connected from. If something
+   on the way changes the sender (a masquerade, a container's port forward),
+   that is not the device: enter its own address.
 5. Add the login to the broker (below), unless another device of the same
    model on your account already brought it, and point the redirect back at
    the broker. The device connects to the broker again (if not, switch it off

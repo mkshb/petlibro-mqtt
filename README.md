@@ -118,7 +118,8 @@ https://github.com/user-attachments/assets/e8e56f83-89ca-4153-a046-c6c59aaee765
 2. Get the device's MQTT login: Settings → Devices & services → Add
    integration → *PETLIBRO MQTT (local)* → **Capture the device's login**.
    Home Assistant listens for a moment; point the redirect at it, the device
-   logs in, and the dialog shows user name and password.
+   logs in, and the dialog shows user name and password. For a Luma it also
+   suggests the camera address: the address the device connected from.
 3. Add that login to your broker (Mosquitto add-on: *Configuration* →
    *Logins*) and point the redirect back at the broker.
 4. The device shows up as discovered within about 90 seconds. Alternatively
@@ -132,7 +133,7 @@ Settings → Devices & services → PETLIBRO MQTT → the device → *Configure*
 |---|---|
 | Relay to the PETLIBRO cloud | Keeps the app working. Needs the device login. Off: the app shows the device as offline. |
 | Device user name / password | The device's MQTT login (filled in by the capture). |
-| Device address (camera) | The device's IP address, for the camera. |
+| Device address (camera) | The device's IP address, for the camera. Without it a repair notice asks for it. |
 | Recording visits | On/off, folder, how many days to keep, size limit (see [Recording visits](#recording-visits)). |
 | Advanced | Cloud host and certificate key pins; leave empty. |
 

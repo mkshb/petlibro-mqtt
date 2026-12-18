@@ -3,8 +3,9 @@
 The device logs in with a user name and password that are not shown anywhere.
 For a moment the router redirects the device to this listener instead of the
 broker; the device connects, sends its login, and the listener reads it, also
-takes the model from the device's first subscription, and hangs up. The
-device keeps retrying until the redirect points at the broker again.
+takes the model from the device's first subscription, notes the address the
+device connected from (a suggestion for the camera address), and hangs up.
+The device keeps retrying until the redirect points at the broker again.
 
 No Home Assistant imports. Nothing is forwarded, logged or stored here.
 """
@@ -14,7 +15,8 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 import contextlib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+import ipaddress
 import logging
 
 from .protocol.mqtt_packets import (
@@ -51,6 +53,24 @@ class CapturedLogin:
     username: str
     password: str
     model: str | None
+    # Where the connection came from. The device's own address unless
+    # something on the way rewrote the sender (masquerade, a port forward).
+    address: str | None = None
+
+
+def device_address(peer: object) -> str | None:
+    """The sender's IP address from a socket's peer name, if usable."""
+    if not isinstance(peer, tuple) or not peer:
+        return None
+    try:
+        address = ipaddress.ip_address(str(peer[0]).split("%", 1)[0])
+    except ValueError:
+        return None
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
+        address = address.ipv4_mapped
+    if address.is_loopback or address.is_unspecified:
+        return None
+    return str(address)
 
 
 async def capture_login(
@@ -77,6 +97,7 @@ async def capture_login(
             writer.close()
             return
         active += 1
+        address = device_address(writer.get_extra_info("peername"))
         try:
             async with asyncio.timeout(_PACKET_TIMEOUT):
                 login = await _read_login(reader, writer, accept)
@@ -89,7 +110,7 @@ async def capture_login(
             with contextlib.suppress(OSError):
                 await writer.wait_closed()
         if login is not None and not result.done():
-            result.set_result(login)
+            result.set_result(replace(login, address=address))
 
     server = await asyncio.start_server(handle, host=host, port=port)
     try:

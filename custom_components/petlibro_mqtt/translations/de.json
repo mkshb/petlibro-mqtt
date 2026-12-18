@@ -41,7 +41,13 @@
       },
       "capture_done": {
         "title": "Login mitgeschnitten",
-        "description": "Gerät {serial} ({model}) hat sich angemeldet mit:\n\n- Benutzername: `{username}`\n- Passwort: `{password}`\n\nTrage diesen Login in deinem MQTT-Broker ein, falls er dort noch fehlt (Mosquitto-Add-on: Konfiguration → Logins) und stelle die Umleitung im Router wieder auf den Broker. Das Gerät verbindet sich meist von selbst neu, sonst schalte es aus und wieder ein.\n\nBeim Absenden wird der Login beim Gerät für die Cloud-Brücke gespeichert (in den Optionen des Geräts)."
+        "description": "Gerät {serial} ({model}) hat sich angemeldet mit:\n\n- Benutzername: `{username}`\n- Passwort: `{password}`\n\nTrage diesen Login in deinem MQTT-Broker ein, falls er dort noch fehlt (Mosquitto-Add-on: Konfiguration → Logins) und stelle die Umleitung im Router wieder auf den Broker. Das Gerät verbindet sich meist von selbst neu, sonst schalte es aus und wieder ein.\n\nBeim Absenden wird der Login beim Gerät für die Cloud-Brücke gespeichert (in den Optionen des Geräts).",
+        "data": {
+          "camera_host": "Geräte-Adresse (Kamera)"
+        },
+        "data_description": {
+          "camera_host": "Für das Kamerabild. Vorbelegt mit der Adresse, von der sich das Gerät gemeldet hat. Ändert etwas zwischen Gerät und Home Assistant den Absender (Masquerade im Router, Portweiterleitung eines Containers), trage die eigene Adresse des Geräts ein oder lass das Feld leer und setze sie später in den Optionen."
+        }
       },
       "reauth_confirm": {
         "title": "Cloud lehnt den Gerätelogin ab",
@@ -598,6 +604,27 @@
         },
         "error": {
           "reset_failed": "Das Gerät hat das Zurücksetzen nicht angenommen. Ist es online?"
+        },
+        "abort": {
+          "not_loaded": "Das Gerät ist nicht (mehr) eingerichtet."
+        }
+      }
+    },
+    "camera_address_missing": {
+      "title": "{name}: Kamera-Adresse fehlt",
+      "description": "Die Kamera von {name} braucht die IP-Adresse des Geräts in deinem Netz; ohne sie gibt es kein Bild, keine Live-Ansicht und keine Aufnahmen. Gib dem Gerät im Router eine feste Adresse und trage sie hier oder in den Optionen des Geräts ein (*Geräte-Adresse (Kamera)*). Nutzt du die Kamera nicht, ignoriere diese Meldung.",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Kamera-Adresse von {name}",
+            "description": "Die IP-Adresse von {name} in deinem Netz. Gib dem Gerät im Router eine feste Adresse (DHCP-Reservierung), damit sie sich nicht ändert.",
+            "data": {
+              "camera_host": "Geräte-Adresse (Kamera)"
+            }
+          }
+        },
+        "error": {
+          "address_required": "Trage die Adresse des Geräts ein."
         },
         "abort": {
           "not_loaded": "Das Gerät ist nicht (mehr) eingerichtet."
