@@ -8,8 +8,8 @@ Unofficial. Not affiliated with or endorsed by PETLIBRO.
 
 > [!WARNING]
 > **Cleaning while nobody is watching.** A cleaning started from Home
-> Assistant or an automation may run while you are away. One Luma has been
-> reported whose cleaning cycle did not stop when something blocked the drum
+> Assistant or an automation may run while you are away. There is one report
+> of a Luma that kept cleaning even though something was blocking the drum
 > (not confirmed, possibly a single unit). The integration only knows what the
 > device reports; it cannot see a toy or anything else in the drum.
 
