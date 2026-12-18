@@ -72,6 +72,8 @@ For the Dockstream 2 Cordless:
   interval (1 to 60 days). Kept in Home Assistant only: the app's cleaning
   reminder lives in the cloud and never reaches the fountain, so the two
   count separately.
+- **Repairs**: once the filter or the cleaning is due, Home Assistant shows
+  a repair notice; confirming it resets the date, like the reset button.
 
 For all devices:
 

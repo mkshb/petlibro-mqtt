@@ -22,6 +22,7 @@ from .pet_entities import PET_PREFIX, is_pets_entry, pet_id_of
 from .recorder import Recorder
 from .recordings_api import async_setup_recordings_api
 from .relay import CloudRelay
+from .reminders import Reminders
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -58,6 +59,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await coordinator.async_start()
     entry.runtime_data = coordinator
     entry.async_on_unload(coordinator.async_stop)
+    reminders = Reminders(coordinator)
+    reminders.async_start()
+    entry.async_on_unload(reminders.async_stop)
     if coordinator.model.has_camera:
         stream = CameraStream(
             coordinator.display_name,

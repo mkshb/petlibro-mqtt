@@ -30,6 +30,7 @@ from ..descriptions import (
     PetlibroButtonDescription,
     PetlibroLocalNumberDescription,
     PetlibroNumberDescription,
+    PetlibroReminderDescription,
     PetlibroSelectDescription,
     PetlibroSensorDescription,
     PetlibroSwitchDescription,
@@ -194,6 +195,26 @@ async def _reset_cleaning(coordinator: PetlibroCoordinator) -> None:
 
 def _cleaning_due(settings: dict[str, Any]) -> datetime | None:
     return _ms_to_datetime(settings.get(CLEANING_DUE))
+
+
+REMINDERS: tuple[PetlibroReminderDescription, ...] = (
+    PetlibroReminderDescription(
+        key="filter_due",
+        due_fn=lambda coordinator: _ms_to_datetime(
+            coordinator.data.attributes.get("filterNextReplacementTimestamp")
+        ),
+        reset_fn=_reset_filter,
+        interval_key=FILTER_INTERVAL,
+        default_interval=_FILTER_DAYS_DEFAULT,
+    ),
+    PetlibroReminderDescription(
+        key="cleaning_due",
+        due_fn=lambda coordinator: _cleaning_due(coordinator.local_settings),
+        reset_fn=_reset_cleaning,
+        interval_key=CLEANING_INTERVAL,
+        default_interval=_CLEANING_DAYS_DEFAULT,
+    ),
+)
 
 
 def _pump_payload(state: DeviceState, on: bool) -> dict[str, Any]:
@@ -487,4 +508,5 @@ PLWF116 = ModelDefinition(
     numbers=NUMBERS,
     times=TIMES,
     local_numbers=LOCAL_NUMBERS,
+    reminders=REMINDERS,
 )

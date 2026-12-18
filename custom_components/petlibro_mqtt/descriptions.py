@@ -130,6 +130,22 @@ class PetlibroTimeDescription(TimeEntityDescription):
 
 
 @dataclass(frozen=True, kw_only=True)
+class PetlibroReminderDescription:
+    """A due date that raises a repair issue once it has passed.
+
+    The issue's fix flow runs `reset_fn`, as the reset button does. The
+    issue's translation key is `key`; `interval_key` names the local setting
+    with the interval in days, shown in the issue.
+    """
+
+    key: str
+    due_fn: Callable[[PetlibroCoordinator], datetime | None]
+    reset_fn: Callable[[PetlibroCoordinator], Awaitable[None]]
+    interval_key: str
+    default_interval: int
+
+
+@dataclass(frozen=True, kw_only=True)
 class ModelDefinition:
     """Everything the integration knows about one device model."""
 
@@ -144,6 +160,7 @@ class ModelDefinition:
     selects: tuple[PetlibroSelectDescription, ...] = ()
     numbers: tuple[PetlibroNumberDescription, ...] = ()
     local_numbers: tuple[PetlibroLocalNumberDescription, ...] = ()
+    reminders: tuple[PetlibroReminderDescription, ...] = ()
     times: tuple[PetlibroTimeDescription, ...] = ()
     # A camera reachable on the LAN (Kalay/TUTK, see kalay/).
     has_camera: bool = False
