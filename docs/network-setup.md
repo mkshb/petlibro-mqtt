@@ -365,8 +365,9 @@ device talks to the cloud without encryption. Check both rules together.
 
 ## Checking it
 
-1. Within about 90 seconds the device sends a heartbeat. Home Assistant shows
-   it as a discovered device (Settings → Devices & services).
+1. Right after connecting the device asks for the time, and about every 90
+   seconds it sends a heartbeat. Home Assistant shows it as a discovered
+   device within seconds (Settings → Devices & services).
 2. Not there? Look at the broker log:
    - no connection from the device's IP → the redirect does not work, or port
      8883 is not blocked and the device still talks to the cloud;

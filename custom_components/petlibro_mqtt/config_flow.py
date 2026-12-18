@@ -116,7 +116,12 @@ class PetlibroMqttConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_mqtt(
         self, discovery_info: MqttServiceInfo
     ) -> ConfigFlowResult:
-        """A device published on dl/<model>/<serial>/device/heart/post."""
+        """A device published its heartbeat or asked for the time.
+
+        The time request (`ntp/post`) comes right after every connect. A
+        Luma that gets no answer hangs up after 30 s and never sends a
+        heartbeat, so without the cloud it is found only by that request.
+        """
         topic = Topic.parse(discovery_info.topic)
         if topic is None or topic.direction is not Direction.DEVICE:
             return self.async_abort(reason="invalid_discovery_info")

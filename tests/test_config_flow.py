@@ -68,6 +68,19 @@ async def test_discovery(hass: HomeAssistant, mqtt_mock: MqttMockHAClient) -> No
     assert result["result"].unique_id == SERIAL
 
 
+async def test_discovery_by_time_request(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient
+) -> None:
+    """A Luma nobody answers sends no heartbeat, only its time request."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": config_entries.SOURCE_MQTT},
+        data=_discovery(f"dl/{MODEL}/{SERIAL}/device/ntp/post"),
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "confirm"
+
+
 async def test_discovery_unsupported_model(
     hass: HomeAssistant, mqtt_mock: MqttMockHAClient
 ) -> None:

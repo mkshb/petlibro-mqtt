@@ -122,7 +122,7 @@ https://github.com/user-attachments/assets/e8e56f83-89ca-4153-a046-c6c59aaee765
    suggests the camera address: the address the device connected from.
 3. Add that login to your broker (Mosquitto add-on: *Configuration* →
    *Logins*) and point the redirect back at the broker.
-4. The device shows up as discovered within about 90 seconds. Alternatively
+4. The device shows up as discovered within seconds. Alternatively
    add it by model and serial number.
 
 ### Options

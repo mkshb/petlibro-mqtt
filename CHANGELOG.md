@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- A Luma that talks only to your broker is now discovered. Discovery
+  waited for its heartbeat, but a Luma that gets no answer hangs up after
+  30 seconds and never sends one. Discovery now also takes the time request
+  every device sends right after connecting.
+
 ## 0.1.0b4 (beta)
 
 ### Added
