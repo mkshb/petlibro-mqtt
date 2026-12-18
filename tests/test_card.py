@@ -54,8 +54,10 @@ def test_fountain_card_roles_match_entities() -> None:
         for platform, descriptions in (
             ("sensor", model.sensors),
             ("binary_sensor", model.binary_sensors),
+            ("button", model.buttons),
             ("switch", model.switches),
             ("select", model.selects),
+            ("number", model.local_numbers),
             ("time", model.times),
         )
         for description in descriptions

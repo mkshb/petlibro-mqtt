@@ -17,6 +17,9 @@ function hassWithFountain() {
   add("sensor.dockstream_filter", iso(NOW + 10.5 * 86400e3), "filter_replacement");
   add("binary_sensor.dockstream_container", "off", "water_container_removed");
   add("binary_sensor.dockstream_power", "on", "plugged_in");
+  add("binary_sensor.dockstream_water_low", "off", "water_low");
+  add("number.dockstream_filter_interval", "10", "filter_interval", { min: 1, max: 60, step: 1, unit_of_measurement: "d" });
+  add("button.dockstream_filter_reset", "unknown", "filter_reset");
   add("switch.dockstream_pump", "on", "pump");
   add("switch.dockstream_light", "off", "light");
   add("switch.dockstream_filter_reminder", "on", "filter_reminder");
@@ -90,6 +93,34 @@ test("switches, selects and times call the services", async () => {
   ]);
 });
 
+test("water low warns on the scale tile", async () => {
+  const window = loadCard("fountain");
+  const hass = hassWithFountain().set("binary_sensor.dockstream_water_low", "on");
+  const card = await mount(window, "fountain", {}, hass);
+  assert.equal(texts(card, ".tile .tvalue")[0], "1793 · low");
+  assert.equal($$(card, ".tile.warn").length, 1);
+  // Lifted: "Removed", not "low".
+  card.hass = hass.set("binary_sensor.dockstream_container", "on");
+  assert.equal(texts(card, ".tile .tvalue")[0], "Removed");
+});
+
+test("filter interval and reset", async () => {
+  const window = loadCard("fountain");
+  const hass = hassWithFountain();
+  const card = await mount(window, "fountain", {}, hass);
+  const interval = $(card, '[data-number="filterInterval"]');
+  assert.equal(interval.value, "10");
+  interval.value = "21";
+  interval.dispatchEvent(new window.Event("change", { bubbles: true }));
+  const reset = $(card, '[data-press="filterReset"]');
+  assert.equal(reset.disabled, false);
+  reset.click();
+  assert.deepEqual(plain(hass.calls), [
+    ["number", "set_value", { entity_id: "number.dockstream_filter_interval", value: 21 }],
+    ["button", "press", { entity_id: "button.dockstream_filter_reset" }],
+  ]);
+});
+
 test("offline: switches disabled, nothing claimed", async () => {
   const window = loadCard("fountain");
   const hass = hassWithFountain();
@@ -97,6 +128,9 @@ test("offline: switches disabled, nothing claimed", async () => {
   assert.equal($(card, ".sub").textContent, "Offline");
   assert.equal($(card, ".chip.state").textContent.trim(), "Offline");
   assert.ok($$(card, ".action").every((b) => b.disabled));
+  assert.equal($(card, '[data-press="filterReset"]').disabled, true);
+  // Kept in Home Assistant: still changeable.
+  assert.equal($(card, '[data-number="filterInterval"]').disabled, false);
   assert.equal(texts(card, ".tile .tvalue")[0], "Unknown");
 });
 

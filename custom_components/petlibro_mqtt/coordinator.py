@@ -111,6 +111,9 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
         self.model: ModelDefinition = MODELS[entry.data[CONF_MODEL]]
         self.data = self._new_state(DeviceState())
         self.last_seen: datetime | None = None
+        # Settings kept in Home Assistant, not on the device (see
+        # PetlibroLocalNumberDescription).
+        self.local_settings: dict[str, Any] = {}
         self._online = False
         self._dedup = Deduplicator()
         self._store: Store[dict[str, Any]] = Store(
@@ -224,6 +227,8 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
             )
             if last_seen := stored.get("last_seen"):
                 self.last_seen = dt_util.parse_datetime(last_seen)
+            if isinstance(local := stored.get("local_settings"), dict):
+                self.local_settings = local
             self._online = self._compute_online()
         self._unsubscribe.append(
             await mqtt.async_subscribe(
@@ -362,6 +367,13 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
         self.data.apply_settings(fields)
         self.async_set_updated_data(self.data)
         self._async_request_state(force=True)
+
+    @callback
+    def async_set_local_setting(self, key: str, value: Any) -> None:
+        """Change a setting kept in Home Assistant and save it."""
+        self.local_settings[key] = value
+        self._store.async_delay_save(self._stored_data, STORAGE_SAVE_DELAY)
+        self.async_update_listeners()
 
     async def async_cancel(self) -> None:
         """Stop the running operation.
@@ -663,6 +675,7 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
         return {
             "state": self.data.as_dict(),
             "last_seen": self.last_seen.isoformat() if self.last_seen else None,
+            "local_settings": self.local_settings,
         }
 
 

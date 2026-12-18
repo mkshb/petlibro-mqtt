@@ -9,21 +9,26 @@ Settings are sent the way the app sends them: some come with related fields
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import UTC, date, datetime, tzinfo
-from typing import Any
+from datetime import UTC, date, datetime, timedelta, tzinfo
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass
+from homeassistant.components.number import NumberMode
 from homeassistant.components.sensor import SensorDeviceClass, SensorStateClass
 from homeassistant.const import (
     PERCENTAGE,
     SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
     EntityCategory,
     UnitOfMass,
+    UnitOfTime,
 )
+from homeassistant.util import dt as dt_util
 
 from ..descriptions import (
     ModelDefinition,
     PetlibroBinarySensorDescription,
+    PetlibroButtonDescription,
+    PetlibroLocalNumberDescription,
     PetlibroSelectDescription,
     PetlibroSensorDescription,
     PetlibroSwitchDescription,
@@ -31,6 +36,9 @@ from ..descriptions import (
 )
 from ..protocol import DeviceState
 from ..protocol.times import format_hhmm, parse_hhmm, utc_to_local
+
+if TYPE_CHECKING:
+    from ..coordinator import PetlibroCoordinator
 
 # powerType: 2 on battery, 3 on the dock (mains).
 POWER_BATTERY = 2
@@ -53,6 +61,13 @@ _LIGHT_ALWAYS = 1
 _LIGHT_SCHEDULE = 2
 _LIGHT_EDGES = ("lightingStartTime", "lightingEndTime")
 _DAY_MINUTES = 24 * 60
+
+# The filter interval is kept in the cloud by the app (1 to 60 days); the
+# fountain only gets the due date. 10 days matches the capture.
+FILTER_INTERVAL = "filter_interval"
+_FILTER_DAYS_MIN = 1
+_FILTER_DAYS_MAX = 60
+_FILTER_DAYS_DEFAULT = 10
 
 
 def _int(value: Any) -> int | None:
@@ -94,6 +109,41 @@ def _plugged_in(state: DeviceState) -> bool | None:
     if power == POWER_BATTERY:
         return False
     return None
+
+
+def _water_low(state: DeviceState) -> bool | None:
+    """Less water than the warning threshold the app sets (lowWater).
+
+    Both are grams with the container, as the scale reports them (1100 g
+    threshold, about 1880 g full). Unknown while the container is off.
+    """
+    threshold = _int(state.attributes.get("lowWater"))
+    weight = state.water.weight
+    if threshold is None or weight is None or state.water.container_removed:
+        return None
+    return weight < threshold
+
+
+def _water_low_attributes(state: DeviceState) -> dict[str, Any]:
+    return {"threshold": _int(state.attributes.get("lowWater"))}
+
+
+def filter_due(today: date, days: int) -> datetime:
+    """When a filter replaced today is due, as the app computes it: the
+    midnight after the last day (replaced on 16 Dec with 10 days: due
+    27 Dec 00:00 local time)."""
+    return dt_util.start_of_local_day(today + timedelta(days=days + 1))
+
+
+async def _reset_filter(coordinator: PetlibroCoordinator) -> None:
+    days = coordinator.local_settings.get(FILTER_INTERVAL)
+    if not isinstance(days, int | float) or isinstance(days, bool):
+        days = _FILTER_DAYS_DEFAULT
+    days = min(max(int(days), _FILTER_DAYS_MIN), _FILTER_DAYS_MAX)
+    due = filter_due(dt_util.now().date(), days)
+    await coordinator.async_set(
+        {"filterNextReplacementTimestamp": int(due.timestamp()) * 1000}
+    )
 
 
 def _pump_payload(state: DeviceState, on: bool) -> dict[str, Any]:
@@ -228,11 +278,40 @@ BINARY_SENSORS: tuple[PetlibroBinarySensorDescription, ...] = (
         value_fn=lambda state: state.water.container_removed,
     ),
     PetlibroBinarySensorDescription(
+        key="water_low",
+        translation_key="water_low",
+        device_class=BinarySensorDeviceClass.PROBLEM,
+        value_fn=_water_low,
+        attributes_fn=_water_low_attributes,
+    ),
+    PetlibroBinarySensorDescription(
         key="plugged_in",
         translation_key="plugged_in",
         device_class=BinarySensorDeviceClass.PLUG,
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=_plugged_in,
+    ),
+)
+
+BUTTONS: tuple[PetlibroButtonDescription, ...] = (
+    PetlibroButtonDescription(
+        key="filter_reset",
+        translation_key="filter_reset",
+        entity_category=EntityCategory.CONFIG,
+        press_fn=_reset_filter,
+    ),
+)
+
+LOCAL_NUMBERS: tuple[PetlibroLocalNumberDescription, ...] = (
+    PetlibroLocalNumberDescription(
+        key=FILTER_INTERVAL,
+        translation_key=FILTER_INTERVAL,
+        native_min_value=_FILTER_DAYS_MIN,
+        native_max_value=_FILTER_DAYS_MAX,
+        native_step=1,
+        native_unit_of_measurement=UnitOfTime.DAYS,
+        mode=NumberMode.BOX,
+        default=_FILTER_DAYS_DEFAULT,
     ),
 )
 
@@ -294,7 +373,9 @@ PLWF116 = ModelDefinition(
     default_name="Dockstream",
     sensors=SENSORS,
     binary_sensors=BINARY_SENSORS,
+    buttons=BUTTONS,
     switches=SWITCHES,
     selects=SELECTS,
     times=TIMES,
+    local_numbers=LOCAL_NUMBERS,
 )

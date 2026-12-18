@@ -69,7 +69,7 @@ the answers to Home Assistant's own state requests local.
 | `useWaterType` | Pump mode: 0 continuous flow, 2 pet-sensing flow (the app's names). smcneece saw 1 (intermittent) on other fountains; the app offered only 0 and 2 here. |
 | `sensingWaterDuration` | 45 here; with pet-sensing flow presumably how long the pump runs after a detection (unconfirmed). |
 | `radarGain`, `radarSensingThreshold` | 5 and 45; not changed in the app. |
-| `lowWater` | Warning threshold in grams (1100, then 1032 after a change in the app). Not used by the integration yet. |
+| `lowWater` | Warning threshold in grams (1100, then 1032 after a change in the app), compared with `weight` (container included: about 1880 g full). The integration's "water low" sensor uses it. |
 | `coolingEnable`, `MaxContinuousDuration`, `coolingIntervalTime` | New in 0.3.62: 1, 300, 60. Looks like pump protection; the app shows no option for it. |
 
 ### Scale and radar: `WATER_CAP_EVENT` (event/post)
@@ -105,7 +105,12 @@ app sends related fields along:
   (15) and `sensingWaterDuration` (45).
 - Pump: `waterStopSwitch` true/false.
 - Filter reset: `filterNextReplacementTimestamp` with a date the app
-  computes; the fountain does not count by itself.
+  computes; the fountain does not count by itself. The interval (1 to 60
+  days in the app) stays in the cloud. Reset on 16 Dec at 19:05 local time
+  gave 27 Dec 00:00 local time, which fits the midnight after the last day
+  with 10 days. The integration computes it that way. The app sent the
+  light window along; the integration sends the date alone, as it does for
+  other settings that the fountain accepted alone.
 - Cleaning reminder reset and notifications: nothing reaches the fountain.
 
 Scale calibration (0.3.62): with the container lifted the app sends

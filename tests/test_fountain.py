@@ -12,6 +12,12 @@ from pytest_homeassistant_custom_component.common import (
 )
 from pytest_homeassistant_custom_component.typing import MqttMockHAClient
 
+from homeassistant.components.button import DOMAIN as BUTTON_DOMAIN, SERVICE_PRESS
+from homeassistant.components.number import (
+    ATTR_VALUE,
+    DOMAIN as NUMBER_DOMAIN,
+    SERVICE_SET_VALUE,
+)
 from homeassistant.components.select import (
     ATTR_OPTION,
     DOMAIN as SELECT_DOMAIN,
@@ -25,6 +31,7 @@ from homeassistant.const import (
     SERVICE_TURN_ON,
     STATE_OFF,
     STATE_ON,
+    STATE_UNKNOWN,
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
@@ -99,6 +106,12 @@ async def test_state_after_the_capture(
     assert _state(hass, "switch.dockstream_filter_reminder_light") == STATE_ON
     assert _state(hass, "select.dockstream_pump_mode") == "pet_sensing"
     assert _state(hass, "select.dockstream_light_hours") == "always"
+    # 1790 g on the scale, the app's threshold is 1032 g.
+    water_low = hass.states.get("binary_sensor.dockstream_water_low")
+    assert water_low is not None
+    assert water_low.state == STATE_OFF
+    assert water_low.attributes["threshold"] == 1032
+    assert _state(hass, "number.dockstream_filter_replacement_interval") == "10"
 
     device = dr.async_get(hass).async_get_device_by_identifier(
         (DOMAIN, FOUNTAIN_SERIAL), entry.entry_id
@@ -111,7 +124,15 @@ async def test_state_after_the_capture(
         e.domain
         for e in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
     }
-    assert platforms == {"sensor", "binary_sensor", "switch", "select", "time"}
+    assert platforms == {
+        "sensor",
+        "binary_sensor",
+        "button",
+        "number",
+        "switch",
+        "select",
+        "time",
+    }
 
 
 async def test_state_request_answer(
@@ -176,6 +197,103 @@ async def test_container_lifted(
         STATE_ON
     )
     assert _state(hass, "sensor.dockstream_weight_on_scale") == "0"
+
+
+def _scale(weight: int, ts: int) -> str:
+    sample = {"weightPercent": 60, "weight": weight, "radarDetected": False}
+    event = {
+        "cmd": "WATER_CAP_EVENT",
+        "msgId": f"scale{ts}",
+        "batchIndex": 0,
+        "totalBatches": 1,
+        "content": [sample | {"ts": ts}],
+    }
+    return json.dumps(event)
+
+
+async def test_water_low(hass: HomeAssistant, mqtt_mock: MqttMockHAClient) -> None:
+    await _setup(hass)
+    entity_id = "binary_sensor.dockstream_water_low"
+
+    async_fire_mqtt_message(hass, EVENT_POST, _scale(1000, 1797450000000))
+    await hass.async_block_till_done()
+    assert _state(hass, entity_id) == STATE_ON
+
+    # Threshold lowered in the app.
+    push = {"cmd": "ATTR_PUSH_EVENT", "msgId": "low", "lowWater": 900}
+    async_fire_mqtt_message(hass, EVENT_POST, json.dumps(push))
+    await hass.async_block_till_done()
+    assert _state(hass, entity_id) == STATE_OFF
+
+    # Container lifted: the scale says nothing about the water.
+    async_fire_mqtt_message(hass, EVENT_POST, _scale(0, 1797450001000))
+    await hass.async_block_till_done()
+    assert _state(hass, entity_id) == STATE_UNKNOWN
+
+
+async def test_filter_reset(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory
+) -> None:
+    """The due date is computed as the app did in the capture."""
+    await hass.config.async_set_time_zone("Europe/Berlin")
+    # The reset in the capture: 16 Dec 19:05:59 local time.
+    freezer.move_to("2026-12-16 18:05:59+00:00")
+    await _setup(hass)
+    sent = answer_commands(hass, mqtt_mock, iter([0, 0]), SERVICE_POST)
+
+    await hass.services.async_call(
+        BUTTON_DOMAIN,
+        SERVICE_PRESS,
+        {ATTR_ENTITY_ID: "button.dockstream_reset_filter"},
+        blocking=True,
+    )
+    await hass.services.async_call(
+        NUMBER_DOMAIN,
+        SERVICE_SET_VALUE,
+        {
+            ATTR_ENTITY_ID: "number.dockstream_filter_replacement_interval",
+            ATTR_VALUE: 30,
+        },
+        blocking=True,
+    )
+    await hass.services.async_call(
+        BUTTON_DOMAIN,
+        SERVICE_PRESS,
+        {ATTR_ENTITY_ID: "button.dockstream_reset_filter"},
+        blocking=True,
+    )
+
+    assert commands(sent, "ATTR_SET_SERVICE") == [
+        # What the app sent: 27 Dec 00:00 local time.
+        {"filterNextReplacementTimestamp": 1798326000000},
+        # 30 days: 16 Jan 00:00 local time.
+        {"filterNextReplacementTimestamp": 1800054000000},
+    ]
+    assert _state(hass, "sensor.dockstream_filter_replacement_due") == (
+        "2027-01-15T23:00:00+00:00"
+    )
+
+
+async def test_filter_interval_is_kept(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient
+) -> None:
+    """Kept in Home Assistant: usable before the fountain is heard, and
+    still there after a reload."""
+    entry = _entry(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    entity_id = "number.dockstream_filter_replacement_interval"
+    assert _state(hass, entity_id) == "10"
+
+    await hass.services.async_call(
+        NUMBER_DOMAIN,
+        SERVICE_SET_VALUE,
+        {ATTR_ENTITY_ID: entity_id, ATTR_VALUE: 21},
+        blocking=True,
+    )
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert _state(hass, entity_id) == "21"
 
 
 async def test_pump_is_inverted(

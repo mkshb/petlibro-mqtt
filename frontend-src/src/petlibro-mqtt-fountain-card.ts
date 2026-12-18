@@ -17,10 +17,13 @@ const ROLES = {
   lastSeen: ["sensor", "last_presence"],
   filter: ["sensor", "filter_replacement"],
   removed: ["binary_sensor", "water_container_removed"],
+  waterLow: ["binary_sensor", "water_low"],
   plugged: ["binary_sensor", "plugged_in"],
   pump: ["switch", "pump"],
   light: ["switch", "light"],
   filterLight: ["switch", "filter_reminder"],
+  filterInterval: ["number", "filter_interval"],
+  filterReset: ["button", "filter_reset"],
   pumpMode: ["select", "pump_mode"],
   lightMode: ["select", "light_mode"],
   lightStart: ["time", "light_start"],
@@ -45,6 +48,7 @@ const EN = {
   cfgDevice: "Device", cfgName: "Name (optional)", cfgImage: "Picture URL (optional)",
   gPump: "Pump", gLight: "Light", gDevice: "Device",
   mode: "Mode", enabled: "Enabled", hours: "Hours", start: "Start", end: "End",
+  low: "low", reset: "Reset",
 };
 type Text = Record<keyof typeof EN, string>;
 type TextKey = keyof Text;
@@ -58,11 +62,12 @@ const DE: Text = {
   cfgDevice: "Gerät", cfgName: "Name (optional)", cfgImage: "Bild-URL (optional)",
   gPump: "Pumpe", gLight: "Licht", gDevice: "Gerät",
   mode: "Modus", enabled: "Aktiv", hours: "Zeitraum", start: "Beginn", end: "Ende",
+  low: "wenig", reset: "Zurücksetzen",
 };
 const TEXT = { en: EN as Text, de: DE };
 
 // Settings in groups: [title, rows]. A row: [role, kind, condition, label].
-type Kind = "toggle" | "select" | "time";
+type Kind = "toggle" | "select" | "number" | "time" | "press";
 interface States {
   on(role: Role): boolean;
   is(role: Role, value: string): boolean;
@@ -81,6 +86,8 @@ const GROUPS: Group[] = [
   ]],
   ["gDevice", [
     ["filterLight", "toggle"],
+    ["filterInterval", "number"],
+    ["filterReset", "press"],
   ]],
 ];
 
@@ -252,6 +259,16 @@ class PetlibroMqttFountainCard extends HTMLElement implements States {
       control = `<select data-select="${role}" aria-label="${label}" ${dis}>${opts
         .map((o) => `<option value="${esc(o)}" ${s.state === o ? "selected" : ""}>${esc(this._fmt(role, o))}</option>`)
         .join("")}</select>`;
+    } else if (kind === "number") {
+      // A setting kept in Home Assistant (the filter interval): always usable.
+      const a = s.attributes || {};
+      const value = parseFloat(s.state);
+      control = `<input type="number" data-number="${role}" aria-label="${label}" min="${esc(a.min ?? "")}" max="${esc(a.max ?? "")}" step="${esc(a.step ?? 1)}" value="${esc(Number.isFinite(value) ? value : "")}" ${dis}>
+        <span class="runit">${esc(a.unit_of_measurement ?? "")}</span>`;
+    } else if (kind === "press") {
+      // A button's state is when it was last pressed: unknown until then.
+      const usable = this._online && s.state !== "unavailable";
+      control = `<button class="press" data-press="${role}" ${usable ? "" : "disabled"}>${esc(this._t.reset)}</button>`;
     } else if (kind === "time") {
       control = `<input type="time" data-time="${role}" aria-label="${label}" value="${esc(BAD.has(s.state) ? "" : s.state.slice(0, 5))}" ${dis}>`;
     }
@@ -306,7 +323,8 @@ class PetlibroMqttFountainCard extends HTMLElement implements States {
 
     // Tiles. Unknown is shown as unknown, never as OK.
     const grams = weight && !BAD.has(weight.state) ? this._fmt("weight") : null;
-    const waterValue = removed ? t.removed : grams ?? t.unknown;
+    const low = !removed && this.on("waterLow");
+    const waterValue = removed ? t.removed : grams === null ? t.unknown : low ? `${grams} · ${t.low}` : grams;
     const level = Number(this._st("battery")?.state);
     const charging = this.is("batteryState", "charging");
     const batteryValue = Number.isFinite(level) && this._ok("battery") ? `${Math.round(level)} %${charging ? ` · ${t.charging}` : ""}` : t.unknown;
@@ -320,7 +338,7 @@ class PetlibroMqttFountainCard extends HTMLElement implements States {
     }
     const tiles = `
       <div class="tiles">
-        ${this._tile("weight", t.water, waterValue, removed, !removed && grams === null)}
+        ${this._tile("weight", t.water, waterValue, removed || low, !removed && grams === null)}
         ${this._tile("battery", t.battery, batteryValue, Number.isFinite(level) && level < LOW_BATTERY && !charging, batteryValue === t.unknown)}
         ${this._tile("filter", t.filter, filterValue, filterWarn)}
       </div>`;
@@ -358,12 +376,14 @@ class PetlibroMqttFountainCard extends HTMLElement implements States {
   }
 
   private _onClick(ev: Event): void {
-    const el = (ev.target as Element | null)?.closest<HTMLElement>("[data-toggle],[data-info]");
+    const el = (ev.target as Element | null)?.closest<HTMLElement>("[data-toggle],[data-press],[data-info]");
     if (!el || (el as HTMLButtonElement).disabled) return;
     const d = el.dataset;
     const map = this._map ?? {};
     if (d.toggle && map[d.toggle as Role]) {
       void this._call("switch", this.on(d.toggle as Role) ? "turn_off" : "turn_on", { entity_id: map[d.toggle as Role] });
+    } else if (d.press && map[d.press as Role]) {
+      void this._call("button", "press", { entity_id: map[d.press as Role] });
     } else if (d.info && map[d.info as Role]) {
       fire(this, "hass-more-info", { entityId: map[d.info as Role] });
     }
@@ -376,6 +396,8 @@ class PetlibroMqttFountainCard extends HTMLElement implements States {
     if (!el) return;
     if (d.select && map[d.select as Role]) {
       void this._call("select", "select_option", { entity_id: map[d.select as Role], option: el.value });
+    } else if (d.number && map[d.number as Role] && el.value !== "") {
+      void this._call("number", "set_value", { entity_id: map[d.number as Role], value: Number(el.value) });
     } else if (d.time && map[d.time as Role] && el.value) {
       void this._call("time", "set_value", { entity_id: map[d.time as Role], time: `${el.value.slice(0, 5)}:00` });
     }
@@ -431,8 +453,11 @@ const STYLE = `
   .switch span { position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: left 0.15s; }
   .switch.on { background: var(--primary-color); }
   .switch.on span { left: 19px; }
-  select, input[type="time"] { font: inherit; font-size: 0.9em; color: var(--primary-text-color); background: var(--secondary-background-color);
+  select, input[type="time"], input[type="number"] { font: inherit; font-size: 0.9em; color: var(--primary-text-color); background: var(--secondary-background-color);
     border: none; border-radius: 8px; padding: 6px 8px; max-width: 55%; }
+  input[type="number"] { width: 4.5em; text-align: right; }
+  .runit { font-size: 0.9em; color: var(--secondary-text-color); margin-left: -6px; }
+  .press { font-size: 0.9em; padding: 6px 12px; border-radius: 8px; color: var(--primary-color); background: var(--secondary-background-color); }
 `;
 
 class PetlibroMqttFountainCardEditor extends FormEditor {

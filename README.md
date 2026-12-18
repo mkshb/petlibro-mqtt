@@ -58,11 +58,15 @@ For the Luma:
 
 For the Dockstream 2 Cordless:
 
-- **State**: weight on the scale, water container removed, battery level and
-  state, power supply (dock or battery), when the radar last saw a pet,
-  filter replacement, Wi-Fi signal.
+- **State**: weight on the scale, water low (below the threshold set in
+  the app), water container removed, battery level and state, power supply
+  (dock or battery), when the radar last saw a pet, filter replacement,
+  Wi-Fi signal.
 - **Settings**: pump on/off, pump mode (continuous or pet-sensing flow),
   light, light hours and window, filter reminder light.
+- **Filter**: reset after a filter change, with the interval (1 to 60 days)
+  kept in Home Assistant. The app keeps its interval in the cloud; the
+  fountain only gets the due date.
 
 For all devices:
 
@@ -298,9 +302,11 @@ one it is already selected). On top the state (water flowing, pump off,
 water container removed, offline) and *On battery* while the fountain is off
 its dock; then when the radar last saw a pet, the scale, battery and filter;
 pump and light as switches (filled while on); below the pump mode, the
-light hours with start and end, and the filter reminder light.
+light hours with start and end, the filter reminder light, the filter
+interval and the filter reset.
 
-The scale shows grams with the container, as the fountain reports them. Tap
+The scale shows grams with the container, as the fountain reports them, and
+turns into a warning with *low* while the water is below the threshold. Tap
 a tile or the state for the entity's details and history.
 
 | Option | Meaning |
@@ -428,8 +434,8 @@ actions:
   and 0.3.62, with captures of the app; the integration itself has not run
   against the fountain yet. No drink counting yet: the fountain sends no
   drink event, only its scale and radar. On battery it reports the scale
-  only after the radar saw something. Scale calibration, filter reset and
-  the low-water threshold are left to the app for now.
+  only after the radar saw something. Scale calibration and the low-water
+  threshold are left to the app for now.
 - The network guide was checked on UniFi only. The other router recipes
   follow the vendors' documentation.
 

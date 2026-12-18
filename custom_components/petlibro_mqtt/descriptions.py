@@ -97,6 +97,18 @@ class PetlibroNumberDescription(NumberEntityDescription):
 
 
 @dataclass(frozen=True, kw_only=True)
+class PetlibroLocalNumberDescription(NumberEntityDescription):
+    """A setting kept in Home Assistant, not on the device.
+
+    For settings the app keeps in the cloud (the filter interval): the
+    device never sees them, only what is computed from them.
+    """
+
+    default: float
+    entity_category: EntityCategory | None = EntityCategory.CONFIG
+
+
+@dataclass(frozen=True, kw_only=True)
 class PetlibroTimeDescription(TimeEntityDescription):
     """A time of day. The state has only `utc_field`; both are sent.
 
@@ -126,6 +138,7 @@ class ModelDefinition:
     switches: tuple[PetlibroSwitchDescription, ...] = ()
     selects: tuple[PetlibroSelectDescription, ...] = ()
     numbers: tuple[PetlibroNumberDescription, ...] = ()
+    local_numbers: tuple[PetlibroLocalNumberDescription, ...] = ()
     times: tuple[PetlibroTimeDescription, ...] = ()
     # A camera reachable on the LAN (Kalay/TUTK, see kalay/).
     has_camera: bool = False

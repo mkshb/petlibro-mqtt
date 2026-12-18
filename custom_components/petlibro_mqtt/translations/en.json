@@ -228,6 +228,9 @@
       },
       "plugged_in": {
         "name": "Power supply"
+      },
+      "water_low": {
+        "name": "Water low"
       }
     },
     "button": {
@@ -245,6 +248,9 @@
       },
       "record_clip": {
         "name": "Record video"
+      },
+      "filter_reset": {
+        "name": "Reset filter"
       }
     },
     "switch": {
@@ -402,6 +408,9 @@
       },
       "volume": {
         "name": "Volume"
+      },
+      "filter_interval": {
+        "name": "Filter replacement interval"
       }
     },
     "time": {
