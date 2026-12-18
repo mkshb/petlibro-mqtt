@@ -514,10 +514,15 @@ Development:
 
 ```
 python3 -m venv .venv
-.venv/bin/pip install pytest-homeassistant-custom-component PyTurboJPEG ruff
+.venv/bin/pip install pytest-homeassistant-custom-component PyTurboJPEG ruff amqtt
 .venv/bin/pytest
 .venv/bin/ruff check .
 ```
+
+`tests/e2e/` runs each device end to end: Home Assistant's real MQTT
+integration against a local broker (`amqtt`, skipped if it is missing), a
+fake device that plays the captures and answers commands like the device,
+and for the relay a fake cloud with TLS and a pinned key.
 
 The dashboard cards are written in TypeScript in `frontend-src/` and built
 into `custom_components/petlibro_mqtt/frontend/` (one readable file per
@@ -553,7 +558,7 @@ the card build tools current.
 | `frontend-src/` | TypeScript source and tests of the dashboard cards |
 | `docs/` | network setup, architecture, protocol, camera, cloud API notes, ideas |
 | `docs/examples/` | one sanitized example per message type |
-| `tests/` | pytest suite with sanitized captures in `tests/fixtures/` |
+| `tests/` | pytest suite with sanitized captures in `tests/fixtures/`; `e2e/`: end-to-end tests over a real broker |
 | `tools/` | capture and analysis helpers; `explainer/`: source and render script of the video |
 
 ## License

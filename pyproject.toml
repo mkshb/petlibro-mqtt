@@ -5,7 +5,8 @@ description = "Home Assistant integration for PETLIBRO devices over local MQTT"
 requires-python = ">=3.13"
 
 [project.optional-dependencies]
-test = ["pytest-homeassistant-custom-component"]
+# amqtt: the broker of the end-to-end tests (tests/e2e), skipped without it.
+test = ["pytest-homeassistant-custom-component", "amqtt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

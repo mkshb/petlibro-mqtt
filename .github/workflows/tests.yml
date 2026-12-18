@@ -14,7 +14,7 @@ jobs:
         with:
           python-version: "3.14"
       - name: Install
-        run: pip install pytest-homeassistant-custom-component==0.13.375 PyTurboJPEG av==19.0.0 numpy ruff mypy==2.4.1
+        run: pip install pytest-homeassistant-custom-component==0.13.375 PyTurboJPEG av==19.0.0 numpy ruff mypy==2.4.1 amqtt==0.12.2
       - name: Ruff
         run: |
           ruff check .
@@ -40,7 +40,7 @@ jobs:
         with:
           python-version: "3.14"
       - name: Install the newest test package
-        run: pip install --upgrade pytest-homeassistant-custom-component PyTurboJPEG av numpy
+        run: pip install --upgrade pytest-homeassistant-custom-component PyTurboJPEG av numpy amqtt
       - name: Pytest
         run: pytest -q
 
