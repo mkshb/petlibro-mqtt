@@ -292,8 +292,8 @@ title: Litter box         # optional
 ### Fountain card
 
 <p>
-  <img src="docs/images/fountain-card.png" alt="The fountain card in the light theme: pump state, scale, battery and filter, pump and light switches, pump mode and light hours" width="340">
-  <img src="docs/images/fountain-card-dark.png" alt="The fountain card in the dark theme, on battery" width="340">
+  <img src="docs/images/fountain-card.png" alt="The fountain card in the light theme: pump state, water, battery and filter, pump and light switches, pump mode, light hours, low-water threshold and filter settings" width="340">
+  <img src="docs/images/fountain-card-dark.png" alt="The fountain card in the dark theme, on battery, with low water" width="340">
 </p>
 
 <sub>Screenshots with sample values.</sub>
