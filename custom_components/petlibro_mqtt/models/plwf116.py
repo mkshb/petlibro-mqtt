@@ -63,12 +63,18 @@ _LIGHT_SCHEDULE = 2
 _LIGHT_EDGES = ("lightingStartTime", "lightingEndTime")
 _DAY_MINUTES = 24 * 60
 
-# The filter interval is kept in the cloud by the app (1 to 60 days); the
-# fountain only gets the due date. 10 days matches the capture.
+# The filter interval is kept in the cloud by the app (1 to 60 days, the
+# same for cleaning); the fountain only gets the due date. 10 days matches
+# the capture.
 FILTER_INTERVAL = "filter_interval"
 _FILTER_DAYS_MIN = 1
 _FILTER_DAYS_MAX = 60
 _FILTER_DAYS_DEFAULT = 10
+# The cleaning reminder lives only in the cloud: nothing of it reaches the
+# fountain. Home Assistant keeps its own, with the app's range.
+CLEANING_INTERVAL = "cleaning_interval"
+CLEANING_DUE = "cleaning_due"
+_CLEANING_DAYS_DEFAULT = 7
 
 
 def _int(value: Any) -> int | None:
@@ -167,15 +173,27 @@ def filter_due(today: date, days: int) -> datetime:
     return dt_util.start_of_local_day(today + timedelta(days=days + 1))
 
 
-async def _reset_filter(coordinator: PetlibroCoordinator) -> None:
-    days = coordinator.local_settings.get(FILTER_INTERVAL)
+def _due_ms(coordinator: PetlibroCoordinator, interval_key: str, default: int) -> int:
+    """Due date in ms for a reset now, with the interval kept in Home Assistant."""
+    days = coordinator.local_settings.get(interval_key)
     if not isinstance(days, int | float) or isinstance(days, bool):
-        days = _FILTER_DAYS_DEFAULT
+        days = default
     days = min(max(int(days), _FILTER_DAYS_MIN), _FILTER_DAYS_MAX)
-    due = filter_due(dt_util.now().date(), days)
-    await coordinator.async_set(
-        {"filterNextReplacementTimestamp": int(due.timestamp()) * 1000}
-    )
+    return int(filter_due(dt_util.now().date(), days).timestamp()) * 1000
+
+
+async def _reset_filter(coordinator: PetlibroCoordinator) -> None:
+    due = _due_ms(coordinator, FILTER_INTERVAL, _FILTER_DAYS_DEFAULT)
+    await coordinator.async_set({"filterNextReplacementTimestamp": due})
+
+
+async def _reset_cleaning(coordinator: PetlibroCoordinator) -> None:
+    due = _due_ms(coordinator, CLEANING_INTERVAL, _CLEANING_DAYS_DEFAULT)
+    coordinator.async_set_local_setting(CLEANING_DUE, due)
+
+
+def _cleaning_due(settings: dict[str, Any]) -> datetime | None:
+    return _ms_to_datetime(settings.get(CLEANING_DUE))
 
 
 def _pump_payload(state: DeviceState, on: bool) -> dict[str, Any]:
@@ -308,6 +326,14 @@ SENSORS: tuple[PetlibroSensorDescription, ...] = (
         available_offline=True,
     ),
     PetlibroSensorDescription(
+        key=CLEANING_DUE,
+        translation_key=CLEANING_DUE,
+        device_class=SensorDeviceClass.TIMESTAMP,
+        value_fn=lambda state: None,
+        local_value_fn=_cleaning_due,
+        available_offline=True,
+    ),
+    PetlibroSensorDescription(
         key="wifi_signal",
         translation_key="wifi_signal",
         device_class=SensorDeviceClass.SIGNAL_STRENGTH,
@@ -348,6 +374,13 @@ BUTTONS: tuple[PetlibroButtonDescription, ...] = (
         entity_category=EntityCategory.CONFIG,
         press_fn=_reset_filter,
     ),
+    PetlibroButtonDescription(
+        key="cleaning_reset",
+        translation_key="cleaning_reset",
+        entity_category=EntityCategory.CONFIG,
+        press_fn=_reset_cleaning,
+        available_offline=True,
+    ),
 )
 
 NUMBERS: tuple[PetlibroNumberDescription, ...] = (
@@ -377,6 +410,16 @@ LOCAL_NUMBERS: tuple[PetlibroLocalNumberDescription, ...] = (
         native_unit_of_measurement=UnitOfTime.DAYS,
         mode=NumberMode.BOX,
         default=_FILTER_DAYS_DEFAULT,
+    ),
+    PetlibroLocalNumberDescription(
+        key=CLEANING_INTERVAL,
+        translation_key=CLEANING_INTERVAL,
+        native_min_value=_FILTER_DAYS_MIN,
+        native_max_value=_FILTER_DAYS_MAX,
+        native_step=1,
+        native_unit_of_measurement=UnitOfTime.DAYS,
+        mode=NumberMode.BOX,
+        default=_CLEANING_DAYS_DEFAULT,
     ),
 )
 

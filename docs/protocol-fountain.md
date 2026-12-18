@@ -154,6 +154,9 @@ app sends related fields along:
   light window along; the integration sends the date alone, as it does for
   other settings that the fountain accepted alone.
 - Cleaning reminder reset and notifications: nothing reaches the fountain.
+  The app sets the cleaning interval like the filter's (1 to 60 days), but
+  keeps it and the due date in the cloud. The integration keeps its own
+  cleaning reminder.
 
 Scale calibration (0.3.62): with the container lifted the app sends
 `WEIGHT_CLR_SERVICE` with `threshold` 550. The fountain answers three times

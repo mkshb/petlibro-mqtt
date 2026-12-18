@@ -26,6 +26,9 @@ const ROLES = {
   lowWater: ["number", "low_water_threshold"],
   filterInterval: ["number", "filter_interval"],
   filterReset: ["button", "filter_reset"],
+  cleaning: ["sensor", "cleaning_due"],
+  cleaningInterval: ["number", "cleaning_interval"],
+  cleaningReset: ["button", "cleaning_reset"],
   pumpMode: ["select", "pump_mode"],
   lightMode: ["select", "light_mode"],
   lightStart: ["time", "light_start"],
@@ -41,7 +44,7 @@ const BAD = new Set(["unavailable", "unknown", ""]);
 const LOW_BATTERY = 20;
 
 const EN = {
-  water: "Water", battery: "Battery", filter: "Filter",
+  water: "Water", battery: "Battery", filter: "Filter", cleaning: "Cleaning",
   ok: "OK", unknown: "Unknown", due: "Due", inDays: "in {n} d", today: "today", removed: "Removed", charging: "Charging",
   lastSeen: "Last visit {t}", noVisit: "No visit seen yet", offline: "Offline",
   pump: "Pump", light: "Light", isOn: "on", isOff: "off",
@@ -55,7 +58,7 @@ const EN = {
 type Text = Record<keyof typeof EN, string>;
 type TextKey = keyof Text;
 const DE: Text = {
-  water: "Wasser", battery: "Akku", filter: "Filter",
+  water: "Wasser", battery: "Akku", filter: "Filter", cleaning: "Reinigung",
   ok: "OK", unknown: "Unbekannt", due: "Fällig", inDays: "in {n} T.", today: "heute", removed: "Abgenommen", charging: "Lädt",
   lastSeen: "Zuletzt besucht {t}", noVisit: "Noch kein Besuch gesehen", offline: "Offline",
   pump: "Pumpe", light: "Licht", isOn: "an", isOff: "aus",
@@ -91,6 +94,8 @@ const GROUPS: Group[] = [
     ["filterLight", "toggle"],
     ["filterInterval", "number"],
     ["filterReset", "press"],
+    ["cleaningInterval", "number"],
+    ["cleaningReset", "press"],
   ]],
 ];
 
@@ -270,7 +275,8 @@ class PetlibroMqttFountainCard extends HTMLElement implements States {
         <span class="runit">${esc(a.unit_of_measurement ?? "")}</span>`;
     } else if (kind === "press") {
       // A button's state is when it was last pressed: unknown until then.
-      const usable = this._online && s.state !== "unavailable";
+      // One that sends to the fountain is unavailable while it is offline.
+      const usable = s.state !== "unavailable";
       control = `<button class="press" data-press="${role}" ${usable ? "" : "disabled"}>${esc(this._t.reset)}</button>`;
     } else if (kind === "time") {
       control = `<input type="time" data-time="${role}" aria-label="${label}" value="${esc(BAD.has(s.state) ? "" : s.state.slice(0, 5))}" ${dis}>`;
@@ -339,19 +345,21 @@ class PetlibroMqttFountainCard extends HTMLElement implements States {
     const level = Number(this._st("battery")?.state);
     const charging = this.is("batteryState", "charging");
     const batteryValue = Number.isFinite(level) && this._ok("battery") ? `${Math.round(level)} %${charging ? ` · ${t.charging}` : ""}` : t.unknown;
-    let filterValue = "–";
-    let filterWarn = false;
-    const f = this._st("filter");
-    if (f && !BAD.has(f.state)) {
-      const days = Math.ceil((new Date(f.state).getTime() - Date.now()) / 86400000);
-      filterValue = days < 0 ? t.due : days === 0 ? t.today : t.inDays.replace("{n}", String(days));
-      filterWarn = days <= 7;
-    }
+    // A due date as "in 5 d", "today", "Due"; a warning from a week before.
+    const due = (role: Role): [string, boolean] => {
+      const d = this._st(role);
+      if (!d || BAD.has(d.state)) return ["–", false];
+      const days = Math.ceil((new Date(d.state).getTime() - Date.now()) / 86400000);
+      return [days < 0 ? t.due : days === 0 ? t.today : t.inDays.replace("{n}", String(days)), days <= 7];
+    };
+    const [filterValue, filterWarn] = due("filter");
+    const [cleaningValue, cleaningWarn] = due("cleaning");
     const tiles = `
-      <div class="tiles">
+      <div class="tiles ${map.cleaning ? "four" : ""}">
         ${this._tile(waterRole, t.water, waterValue, removed || low, !removed && grams === null)}
         ${this._tile("battery", t.battery, batteryValue, Number.isFinite(level) && level < LOW_BATTERY && !charging, batteryValue === t.unknown)}
         ${this._tile("filter", t.filter, filterValue, filterWarn)}
+        ${this._tile("cleaning", t.cleaning, cleaningValue, cleaningWarn)}
       </div>`;
 
     const actions = `<div class="actions">${this._action("pump", t.pump, "mdi:water-pump")}${this._action("light", t.light, "mdi:lightbulb-outline")}</div>`;
@@ -443,6 +451,7 @@ const STYLE = `
   .name { font-size: 1.25em; font-weight: 500; }
   .sub { color: var(--secondary-text-color); font-size: 0.9em; cursor: pointer; }
   .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .tiles.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .tile { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; border-radius: 10px;
     background: var(--secondary-background-color); text-align: left; }
   .tlabel { font-size: 0.75em; color: var(--secondary-text-color); }

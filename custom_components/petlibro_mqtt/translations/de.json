@@ -184,6 +184,9 @@
           "low": "Niedrig",
           "too_low": "Zu wenig, Pumpe aus"
         }
+      },
+      "cleaning_due": {
+        "name": "Reinigung fällig"
       }
     },
     "binary_sensor": {
@@ -262,6 +265,9 @@
       },
       "filter_reset": {
         "name": "Filter zurücksetzen"
+      },
+      "cleaning_reset": {
+        "name": "Reinigung zurücksetzen"
       }
     },
     "switch": {
@@ -425,6 +431,9 @@
       },
       "low_water_threshold": {
         "name": "Schwelle Niedrigwasser"
+      },
+      "cleaning_interval": {
+        "name": "Reinigungsintervall"
       }
     },
     "time": {

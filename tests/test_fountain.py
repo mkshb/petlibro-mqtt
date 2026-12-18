@@ -392,6 +392,48 @@ async def test_filter_interval_is_kept(
     assert _state(hass, entity_id) == "21"
 
 
+async def test_cleaning_reminder(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory
+) -> None:
+    """Kept in Home Assistant only: nothing is sent, usable while offline,
+    still there after a reload."""
+    await hass.config.async_set_time_zone("Europe/Berlin")
+    freezer.move_to("2026-12-18 11:00:00+00:00")
+    entry = _entry(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    due = "sensor.dockstream_cleaning_due"
+    button = "button.dockstream_reset_cleaning"
+    # Never heard from the fountain: the reminder works all the same.
+    assert _state(hass, due) == "unknown"
+    assert _state(hass, button) == "unknown"
+    assert _state(hass, "number.dockstream_cleaning_interval") == "7"
+    published = mqtt_mock.async_publish.call_count
+
+    await hass.services.async_call(
+        BUTTON_DOMAIN, SERVICE_PRESS, {ATTR_ENTITY_ID: button}, blocking=True
+    )
+    # 7 days from 18 Dec: due at the midnight after 25 Dec, local time.
+    assert _state(hass, due) == "2026-12-25T23:00:00+00:00"
+
+    await hass.services.async_call(
+        NUMBER_DOMAIN,
+        SERVICE_SET_VALUE,
+        {ATTR_ENTITY_ID: "number.dockstream_cleaning_interval", ATTR_VALUE: 14},
+        blocking=True,
+    )
+    await hass.services.async_call(
+        BUTTON_DOMAIN, SERVICE_PRESS, {ATTR_ENTITY_ID: button}, blocking=True
+    )
+    assert _state(hass, due) == "2027-01-01T23:00:00+00:00"
+    assert mqtt_mock.async_publish.call_count == published
+
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert _state(hass, due) == "2027-01-01T23:00:00+00:00"
+    assert _state(hass, "number.dockstream_cleaning_interval") == "14"
+
+
 async def test_pump_is_inverted(
     hass: HomeAssistant, mqtt_mock: MqttMockHAClient
 ) -> None:

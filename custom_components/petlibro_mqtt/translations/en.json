@@ -184,6 +184,9 @@
           "low": "Low",
           "too_low": "Too low, pump off"
         }
+      },
+      "cleaning_due": {
+        "name": "Cleaning due"
       }
     },
     "binary_sensor": {
@@ -262,6 +265,9 @@
       },
       "filter_reset": {
         "name": "Reset filter"
+      },
+      "cleaning_reset": {
+        "name": "Reset cleaning"
       }
     },
     "switch": {
@@ -425,6 +431,9 @@
       },
       "low_water_threshold": {
         "name": "Low water threshold"
+      },
+      "cleaning_interval": {
+        "name": "Cleaning interval"
       }
     },
     "time": {

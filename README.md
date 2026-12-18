@@ -68,6 +68,10 @@ For the Dockstream 2 Cordless:
 - **Filter**: reset after a filter change, with the interval (1 to 60 days)
   kept in Home Assistant. The app keeps its interval in the cloud; the
   fountain only gets the due date.
+- **Cleaning reminder**: when the next cleaning is due, a reset and the
+  interval (1 to 60 days). Kept in Home Assistant only: the app's cleaning
+  reminder lives in the cloud and never reaches the fountain, so the two
+  count separately.
 
 For all devices:
 
@@ -292,7 +296,7 @@ title: Litter box         # optional
 ### Fountain card
 
 <p>
-  <img src="docs/images/fountain-card.png" alt="The fountain card in the light theme: pump state, water, battery and filter, pump and light switches, pump mode, light hours, low-water threshold and filter settings" width="340">
+  <img src="docs/images/fountain-card.png" alt="The fountain card in the light theme: pump state, water, battery, filter and cleaning, pump and light switches, pump mode, light hours, low-water threshold, filter and cleaning settings" width="340">
   <img src="docs/images/fountain-card-dark.png" alt="The fountain card in the dark theme, on battery, with low water" width="340">
 </p>
 
@@ -302,10 +306,10 @@ title: Litter box         # optional
 one it is already selected). On top the state (water flowing, pump off,
 water container removed, offline) and *On battery* while the fountain is off
 its dock, or *Too little water, pump off*; then when the radar last saw a
-pet, the water, battery and filter;
+pet, the water, battery, filter and cleaning;
 pump and light as switches (filled while on); below the pump mode, the
 light hours with start and end, the low-water threshold, the filter
-reminder light, the filter interval and the filter reset.
+reminder light, and interval and reset for filter and cleaning.
 
 The water tile shows grams of water without the container, as the fountain
 counts them, and turns into a warning with *low* or *too low* like the
