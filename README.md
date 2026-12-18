@@ -6,6 +6,13 @@ Unofficial. Not affiliated with or endorsed by PETLIBRO.
 > confirmed yet, see [Known limitations](#known-limitations). Reports of what
 > works and what doesn't are very welcome.
 
+> [!WARNING]
+> **Cleaning while nobody is watching.** A cleaning started from Home
+> Assistant or an automation may run while you are away. One Luma has been
+> reported whose cleaning cycle did not stop when something blocked the drum
+> (not confirmed, possibly a single unit). The integration only knows what the
+> device reports; it cannot see a toy or anything else in the drum.
+
 A Home Assistant integration for PETLIBRO devices that works over **your own
 MQTT broker** instead of the PETLIBRO cloud. State changes arrive within about
 a second, commands work without the cloud, and the camera picture comes
@@ -22,11 +29,6 @@ use the same protocol and can be added (see [Contributing](#contributing)).
   replacement, Wi-Fi signal.
 - **Commands**: clean, level litter, empty all litter, cancel the current
   operation.
-  **Keep in mind:** a cleaning started from Home Assistant or an automation
-  may run while nobody is watching. One Luma has been reported whose
-  cleaning cycle did not stop when something blocked the drum (not
-  confirmed, possibly a single unit). Home Assistant only knows what the
-  device reports; it cannot see a toy or anything else in the drum.
 - **Settings**: automatic cleaning and its delay, cleaning mode, sleep mode
   and its hours, odor control (mode, fan speed, schedule, timed shut-off),
   indicator lights, sound and volume, child lock, camera settings, pet
