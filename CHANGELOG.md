@@ -2,7 +2,33 @@
 
 ## Unreleased
 
+### Added
+
+- **PETLIBRO Dockstream 2 Cordless (PLWF116)**, tested on firmware 0.3.29
+  and 0.3.62:
+  - water in the container and the water level as the fountain counts it
+    (ok, low, or too low with the pump stopped, as its light shows), water
+    low, water used today and how many days the water lasts, weight on the
+    scale, water container removed;
+  - battery level and state, power supply (dock or battery), when the radar
+    last saw a pet, last restart and why, Wi-Fi signal;
+  - pump on/off and mode, light, light hours and window, filter reminder
+    light, low-water threshold;
+  - filter: when it is due (as the app counts), reset with the interval
+    kept in Home Assistant, and a repair notice once it is due that resets
+    it from the notice;
+  - scale calibration, with the water container lifted;
+  - the network errors the fountain reports, in the diagnostics;
+  - a dashboard card for the fountain.
+- End-to-end tests for both devices: Home Assistant's real MQTT integration
+  against a local broker, a fake device that plays the captures and a fake
+  cloud with TLS for the relay (`tests/e2e`, needs `amqtt`).
+
 ### Documentation
+
+- `docs/protocol-fountain.md`: the fountain's protocol, its water level
+  rule, how the app counts the filter, what never reaches the fountain
+  (cleaning reminder, notifications).
 
 - README: automation examples, privacy, removal and going back to the
   cloud, who sees the videos, the release steps. Architecture: QoS,
