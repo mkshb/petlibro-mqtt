@@ -173,11 +173,20 @@ Every date the app sent:
 ## Commands (cloud → device, `service/sub`)
 
 All `ATTR_SET_SERVICE`, answered with `code` 0 and an `ATTR_PUSH_EVENT`. The
-app sends related fields along:
+app sends related fields along, and after saving most settings a second
+`ATTR_SET_SERVICE` with only the light window (both ends local and UTC).
+After a pump mode change that second one carries `radarGain` 5 and
+`radarSensingThreshold` 45 as well; the app has no option for them and
+never sent other values. The integration sends neither; the fountain takes
+each setting alone.
 
 - Light on/off: `lightSwitch`, `lightAgingType`, both window ends (local and
   UTC) and `filterLedSwitch`.
 - Light window: both ends local and UTC, `lightingTimes`, `lightAgingType`.
+  With the integration's cloud relay, the cloud sends its stored light
+  window to the fountain on every connect, so a window changed in Home
+  Assistant while the app had another one goes back to the app's after the
+  relay reconnects. Change the light hours in the app when the relay is on.
 - Pump mode: `useWaterType` with `useWaterInterval` (15), `useWaterDuration`
   (15) and `sensingWaterDuration` (45).
 - Pump: `waterStopSwitch` true/false.

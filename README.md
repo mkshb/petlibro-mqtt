@@ -445,7 +445,9 @@ actions:
   and 0.3.62, with captures of the app and with the integration itself. No
   drink counting yet: the fountain sends no drink event, only its scale and
   radar. On battery it reports the scale only after the radar saw
-  something.
+  something. With the cloud relay on, change the fountain's light hours in
+  the app: on every connect the cloud sends the app's light window to the
+  fountain again.
 - The network guide was checked on UniFi only. The other router recipes
   follow the vendors' documentation.
 
