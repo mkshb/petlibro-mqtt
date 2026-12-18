@@ -57,7 +57,7 @@ def test_fountain_card_roles_match_entities() -> None:
             ("button", model.buttons),
             ("switch", model.switches),
             ("select", model.selects),
-            ("number", model.local_numbers),
+            ("number", model.numbers + model.local_numbers),
             ("time", model.times),
         )
         for description in descriptions

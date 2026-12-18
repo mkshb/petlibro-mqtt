@@ -18,6 +18,7 @@ function hassWithFountain() {
   add("binary_sensor.dockstream_container", "off", "water_container_removed");
   add("binary_sensor.dockstream_power", "on", "plugged_in");
   add("binary_sensor.dockstream_water_low", "off", "water_low");
+  add("number.dockstream_low_water", "1032.0", "low_water_threshold", { min: 0, max: 3000, step: 1, unit_of_measurement: "g" });
   add("number.dockstream_filter_interval", "10", "filter_interval", { min: 1, max: 60, step: 1, unit_of_measurement: "d" });
   add("button.dockstream_filter_reset", "unknown", "filter_reset");
   add("switch.dockstream_pump", "on", "pump");
@@ -104,10 +105,14 @@ test("water low warns on the scale tile", async () => {
   assert.equal(texts(card, ".tile .tvalue")[0], "Removed");
 });
 
-test("filter interval and reset", async () => {
+test("low water threshold, filter interval and reset", async () => {
   const window = loadCard("fountain");
   const hass = hassWithFountain();
   const card = await mount(window, "fountain", {}, hass);
+  const threshold = $(card, '[data-number="lowWater"]');
+  assert.equal(threshold.value, "1032");
+  threshold.value = "1200";
+  threshold.dispatchEvent(new window.Event("change", { bubbles: true }));
   const interval = $(card, '[data-number="filterInterval"]');
   assert.equal(interval.value, "10");
   interval.value = "21";
@@ -116,6 +121,7 @@ test("filter interval and reset", async () => {
   assert.equal(reset.disabled, false);
   reset.click();
   assert.deepEqual(plain(hass.calls), [
+    ["number", "set_value", { entity_id: "number.dockstream_low_water", value: 1200 }],
     ["number", "set_value", { entity_id: "number.dockstream_filter_interval", value: 21 }],
     ["button", "press", { entity_id: "button.dockstream_filter_reset" }],
   ]);

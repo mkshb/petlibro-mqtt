@@ -22,6 +22,7 @@ const ROLES = {
   pump: ["switch", "pump"],
   light: ["switch", "light"],
   filterLight: ["switch", "filter_reminder"],
+  lowWater: ["number", "low_water_threshold"],
   filterInterval: ["number", "filter_interval"],
   filterReset: ["button", "filter_reset"],
   pumpMode: ["select", "pump_mode"],
@@ -85,6 +86,7 @@ const GROUPS: Group[] = [
     ["lightEnd", "time", scheduled, "end"],
   ]],
   ["gDevice", [
+    ["lowWater", "number"],
     ["filterLight", "toggle"],
     ["filterInterval", "number"],
     ["filterReset", "press"],
@@ -260,7 +262,7 @@ class PetlibroMqttFountainCard extends HTMLElement implements States {
         .map((o) => `<option value="${esc(o)}" ${s.state === o ? "selected" : ""}>${esc(this._fmt(role, o))}</option>`)
         .join("")}</select>`;
     } else if (kind === "number") {
-      // A setting kept in Home Assistant (the filter interval): always usable.
+      // Unavailable (disabled) while offline, unless kept in Home Assistant.
       const a = s.attributes || {};
       const value = parseFloat(s.state);
       control = `<input type="number" data-number="${role}" aria-label="${label}" min="${esc(a.min ?? "")}" max="${esc(a.max ?? "")}" step="${esc(a.step ?? 1)}" value="${esc(Number.isFinite(value) ? value : "")}" ${dis}>

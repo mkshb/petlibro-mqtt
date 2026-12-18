@@ -112,6 +112,7 @@ async def test_state_after_the_capture(
     assert water_low.state == STATE_OFF
     assert water_low.attributes["threshold"] == 1032
     assert _state(hass, "number.dockstream_filter_replacement_interval") == "10"
+    assert _state(hass, "number.dockstream_low_water_threshold") == "1032.0"
 
     device = dr.async_get(hass).async_get_device_by_identifier(
         (DOMAIN, FOUNTAIN_SERIAL), entry.entry_id
@@ -224,6 +225,21 @@ async def test_water_low(hass: HomeAssistant, mqtt_mock: MqttMockHAClient) -> No
     async_fire_mqtt_message(hass, EVENT_POST, json.dumps(push))
     await hass.async_block_till_done()
     assert _state(hass, entity_id) == STATE_OFF
+
+    # Threshold raised from Home Assistant: sent alone, shown at once.
+    sent = answer_commands(hass, mqtt_mock, iter([0]), SERVICE_POST)
+    await hass.services.async_call(
+        NUMBER_DOMAIN,
+        SERVICE_SET_VALUE,
+        {
+            ATTR_ENTITY_ID: "number.dockstream_low_water_threshold",
+            ATTR_VALUE: 1200,
+        },
+        blocking=True,
+    )
+    assert commands(sent, "ATTR_SET_SERVICE") == [{"lowWater": 1200}]
+    assert _state(hass, "number.dockstream_low_water_threshold") == "1200.0"
+    assert _state(hass, entity_id) == STATE_ON
 
     # Container lifted: the scale says nothing about the water.
     async_fire_mqtt_message(hass, EVENT_POST, _scale(0, 1797450001000))

@@ -411,6 +411,9 @@
       },
       "filter_interval": {
         "name": "Filterwechsel-Intervall"
+      },
+      "low_water_threshold": {
+        "name": "Schwelle Niedrigwasser"
       }
     },
     "time": {

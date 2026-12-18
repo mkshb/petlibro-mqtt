@@ -69,7 +69,7 @@ the answers to Home Assistant's own state requests local.
 | `useWaterType` | Pump mode: 0 continuous flow, 2 pet-sensing flow (the app's names). smcneece saw 1 (intermittent) on other fountains; the app offered only 0 and 2 here. |
 | `sensingWaterDuration` | 45 here; with pet-sensing flow presumably how long the pump runs after a detection (unconfirmed). |
 | `radarGain`, `radarSensingThreshold` | 5 and 45; not changed in the app. |
-| `lowWater` | Warning threshold in grams (1100, then 1032 after a change in the app), compared with `weight` (container included: about 1880 g full). The integration's "water low" sensor uses it. |
+| `lowWater` | Warning threshold in grams (1100, then 1032 after a change in the app), compared with `weight` (container included: about 1880 g full). The app sets it from 0 to 3000 g and shows three ranges: above it "all good", from its "almost empty" threshold (650 g there) up to it "low water", below that "almost empty". The fountain keeps the value across restarts, although the cloud sends `lowWater` 1100 in `DEVICE_CONFIG_SYNC` on every connect. The "almost empty" threshold never reached the fountain in the captures. The integration's "water low" sensor uses `lowWater`. |
 | `coolingEnable`, `MaxContinuousDuration`, `coolingIntervalTime` | New in 0.3.62: 1, 300, 60. Looks like pump protection; the app shows no option for it. |
 
 ### Scale and radar: `WATER_CAP_EVENT` (event/post)
@@ -104,6 +104,7 @@ app sends related fields along:
 - Pump mode: `useWaterType` with `useWaterInterval` (15), `useWaterDuration`
   (15) and `sensingWaterDuration` (45).
 - Pump: `waterStopSwitch` true/false.
+- Low-water threshold: `lowWater` with the light window.
 - Filter reset: `filterNextReplacementTimestamp` with a date the app
   computes; the fountain does not count by itself. The interval (1 to 60
   days in the app) stays in the cloud. Reset on 16 Dec at 19:05 local time

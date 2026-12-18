@@ -29,6 +29,7 @@ from ..descriptions import (
     PetlibroBinarySensorDescription,
     PetlibroButtonDescription,
     PetlibroLocalNumberDescription,
+    PetlibroNumberDescription,
     PetlibroSelectDescription,
     PetlibroSensorDescription,
     PetlibroSwitchDescription,
@@ -302,6 +303,23 @@ BUTTONS: tuple[PetlibroButtonDescription, ...] = (
     ),
 )
 
+NUMBERS: tuple[PetlibroNumberDescription, ...] = (
+    # The app's range. Below it the app shows "low water", below its
+    # "almost empty" threshold (650 g, never sent to the fountain in the
+    # captures) "almost empty". Kept by the fountain across restarts, even
+    # though the cloud sends 1100 in DEVICE_CONFIG_SYNC on every connect.
+    PetlibroNumberDescription(
+        key="low_water_threshold",
+        translation_key="low_water_threshold",
+        field="lowWater",
+        native_min_value=0,
+        native_max_value=3000,
+        native_step=1,
+        native_unit_of_measurement=UnitOfMass.GRAMS,
+        mode=NumberMode.BOX,
+    ),
+)
+
 LOCAL_NUMBERS: tuple[PetlibroLocalNumberDescription, ...] = (
     PetlibroLocalNumberDescription(
         key=FILTER_INTERVAL,
@@ -376,6 +394,7 @@ PLWF116 = ModelDefinition(
     buttons=BUTTONS,
     switches=SWITCHES,
     selects=SELECTS,
+    numbers=NUMBERS,
     times=TIMES,
     local_numbers=LOCAL_NUMBERS,
 )

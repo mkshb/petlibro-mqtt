@@ -411,6 +411,9 @@
       },
       "filter_interval": {
         "name": "Filter replacement interval"
+      },
+      "low_water_threshold": {
+        "name": "Low water threshold"
       }
     },
     "time": {

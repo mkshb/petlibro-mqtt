@@ -87,6 +87,7 @@ var ROLES = {
   pump: ["switch", "pump"],
   light: ["switch", "light"],
   filterLight: ["switch", "filter_reminder"],
+  lowWater: ["number", "low_water_threshold"],
   filterInterval: ["number", "filter_interval"],
   filterReset: ["button", "filter_reset"],
   pumpMode: ["select", "pump_mode"],
@@ -183,6 +184,7 @@ var GROUPS = [
     ["lightEnd", "time", scheduled, "end"]
   ]],
   ["gDevice", [
+    ["lowWater", "number"],
     ["filterLight", "toggle"],
     ["filterInterval", "number"],
     ["filterReset", "press"]
