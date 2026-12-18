@@ -187,6 +187,12 @@
       },
       "last_restart": {
         "name": "Letzter Neustart"
+      },
+      "water_used_today": {
+        "name": "Wasserverbrauch heute"
+      },
+      "water_days_left": {
+        "name": "Wasser reicht noch"
       }
     },
     "binary_sensor": {

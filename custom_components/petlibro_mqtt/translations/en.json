@@ -187,6 +187,12 @@
       },
       "last_restart": {
         "name": "Last restart"
+      },
+      "water_used_today": {
+        "name": "Water used today"
+      },
+      "water_days_left": {
+        "name": "Water lasts"
       }
     },
     "binary_sensor": {

@@ -19,6 +19,7 @@ function hassWithFountain() {
   add("binary_sensor.dockstream_power", "on", "plugged_in");
   add("sensor.dockstream_water", "1165", "water_amount", { unit_of_measurement: "g" });
   add("sensor.dockstream_water_level", "ok", "water_level");
+  add("sensor.dockstream_used_today", "0", "water_used_today", { unit_of_measurement: "g" });
   add("number.dockstream_low_water", "1032.0", "low_water_threshold", { min: 0, max: 3000, step: 1, unit_of_measurement: "g" });
   add("number.dockstream_filter_interval", "10", "filter_interval", { min: 1, max: 60, step: 1, unit_of_measurement: "d" });
   add("button.dockstream_filter_reset", "unknown", "filter_reset");
@@ -94,6 +95,15 @@ test("switches, selects and times call the services", async () => {
     ["select", "select_option", { entity_id: "select.dockstream_pump_mode", option: "continuous" }],
     ["time", "set_value", { entity_id: "time.dockstream_light_end", time: "22:30:00" }],
   ]);
+});
+
+test("water used today next to the last visit", async () => {
+  const window = loadCard("fountain");
+  const hass = hassWithFountain();
+  const card = await mount(window, "fountain", {}, hass);
+  assert.equal($(card, ".sub").textContent, "Last visit 10 minutes ago");
+  card.hass = hass.set("sensor.dockstream_used_today", "85");
+  assert.equal($(card, ".sub").textContent, "Last visit 10 minutes ago · 85 used today");
 });
 
 test("water low and too low, as the fountain's light", async () => {

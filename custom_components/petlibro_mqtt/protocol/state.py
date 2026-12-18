@@ -313,7 +313,7 @@ class DeviceState:
                 self._weights.add_scale(payload)
                 self._update_late(payload)
             case "WATER_CAP_EVENT":
-                self.water.add(payload.get("content"))
+                self.water.add(payload.get("content"), self.day_of)
         activity = self.activity
         if activity is Activity.PAUSED:
             if self._paused_since is None:

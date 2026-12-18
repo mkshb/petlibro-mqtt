@@ -79,6 +79,7 @@ var ROLES = {
   weight: ["sensor", "water_weight"],
   waterAmount: ["sensor", "water_amount"],
   waterLevel: ["sensor", "water_level"],
+  usedToday: ["sensor", "water_used_today"],
   battery: ["sensor", "battery"],
   batteryState: ["sensor", "battery_state"],
   lastSeen: ["sensor", "last_presence"],
@@ -114,6 +115,7 @@ var EN = {
   lastSeen: "Last visit {t}",
   noVisit: "No visit seen yet",
   offline: "Offline",
+  usedToday: "{n} used today",
   pump: "Pump",
   light: "Light",
   isOn: "on",
@@ -157,6 +159,7 @@ var DE = {
   lastSeen: "Zuletzt besucht {t}",
   noVisit: "Noch kein Besuch gesehen",
   offline: "Offline",
+  usedToday: "heute {n} verbraucht",
   pump: "Pumpe",
   light: "Licht",
   isOn: "an",
@@ -412,9 +415,11 @@ var PetlibroMqttFountainCard = class extends HTMLElement {
       </div>`;
     const seen = this._st("lastSeen");
     const sub = !this._online ? t.offline : seen && !BAD.has(seen.state) ? t.lastSeen.replace("{t}", relativeTime(seen.state, this._lang)) : t.noVisit;
+    const used = Number(this._st("usedToday")?.state);
+    const usedText = this._online && Number.isFinite(used) && used > 0 ? ` · ${t.usedToday.replace("{n}", this._fmt("usedToday"))}` : "";
     const head = `
       <div class="head">
-        <div class="titles"><div class="name">${esc(name)}</div><div class="sub" data-info="lastSeen">${esc(sub)}</div></div>
+        <div class="titles"><div class="name">${esc(name)}</div><div class="sub" data-info="lastSeen">${esc(sub + usedText)}</div></div>
       </div>`;
     const waterRole = map.waterAmount ? "waterAmount" : "weight";
     const water = this._st(waterRole);

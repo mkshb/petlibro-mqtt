@@ -155,6 +155,31 @@ def water_level(state: DeviceState) -> str | None:
     return WATER_LOW if water < low else WATER_OK
 
 
+def _today(state: DeviceState) -> str:
+    return state.day_of(int(state.wall_clock() * 1000))
+
+
+def water_used_today(state: DeviceState) -> int:
+    """Grams the scale lost today in steady steps (drinking, evaporation)."""
+    return state.water.used_on(_today(state))
+
+
+def water_days_left(state: DeviceState) -> float | None:
+    """Days the water lasts at the average use of the last full days."""
+    water = water_amount(state)
+    totals = state.water.daily_totals(_today(state))
+    if water is None or not totals:
+        return None
+    average = sum(totals.values()) / len(totals)
+    if average < 1:
+        return None
+    return round(water / average, 1)
+
+
+def _water_use_attributes(state: DeviceState) -> dict[str, Any]:
+    return {"days": state.water.daily_totals(_today(state))}
+
+
 def _water_low(state: DeviceState) -> bool | None:
     level = water_level(state)
     return None if level is None else level != WATER_OK
@@ -326,6 +351,24 @@ SENSORS: tuple[PetlibroSensorDescription, ...] = (
         native_unit_of_measurement=UnitOfMass.GRAMS,
         state_class=SensorStateClass.MEASUREMENT,
         value_fn=water_amount,
+    ),
+    PetlibroSensorDescription(
+        key="water_used_today",
+        translation_key="water_used_today",
+        device_class=SensorDeviceClass.WEIGHT,
+        native_unit_of_measurement=UnitOfMass.GRAMS,
+        state_class=SensorStateClass.TOTAL,
+        value_fn=water_used_today,
+        attributes_fn=_water_use_attributes,
+        available_offline=True,
+    ),
+    PetlibroSensorDescription(
+        key="water_days_left",
+        translation_key="water_days_left",
+        native_unit_of_measurement=UnitOfTime.DAYS,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=1,
+        value_fn=water_days_left,
     ),
     PetlibroSensorDescription(
         key="water_level",

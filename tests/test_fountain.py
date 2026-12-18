@@ -43,7 +43,7 @@ from custom_components.petlibro_mqtt.diagnostics import (
     async_get_config_entry_diagnostics,
 )
 from custom_components.petlibro_mqtt.models import plwf116
-from custom_components.petlibro_mqtt.protocol import DeviceState
+from custom_components.petlibro_mqtt.protocol import DeviceState, WaterScale
 from tests.fake_device import answer_commands, commands
 from tests.replay import (
     FIXTURE_FOUNTAIN,
@@ -278,6 +278,35 @@ async def test_water_level_as_the_fountain_shows_it(
         ), hms
         seen.add(hms)
     assert seen == set(_WATER_STEPS)
+
+
+async def test_water_used_today(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory
+) -> None:
+    """Of the water level tests only the 40 g taken out step by step count;
+    no full day yet, so no estimate how long the water lasts."""
+    await hass.config.async_set_time_zone("Europe/Berlin")
+    freezer.move_to("2026-12-18 12:00:00+00:00")
+    await _setup(hass, FIXTURE_FOUNTAIN_WATER)
+    used = hass.states.get("sensor.dockstream_water_used_today")
+    assert used is not None
+    assert used.state == "40"
+    assert used.attributes["state_class"] == "total"
+    assert used.attributes["last_reset"] == "2026-12-18T00:00:00+01:00"
+    assert _state(hass, "sensor.dockstream_water_lasts") == "unknown"
+
+
+def test_days_the_water_lasts() -> None:
+    water = WaterScale(
+        weight=1628,
+        sample_ts=1797580000000,
+        history={"2026-12-15": 90, "2026-12-16": 200, "2026-12-17": 300},
+        started="2026-12-15",
+    )
+    state = DeviceState(water=water, day_of=lambda ms: "2026-12-18")
+    # 1000 g of water, 250 g a day (the first, partial day left out).
+    assert plwf116.water_days_left(state) == 4.0
+    assert plwf116.water_days_left(DeviceState(water=WaterScale(weight=1628))) is None
 
 
 async def test_pump_stop_threshold_from_the_cloud(

@@ -14,6 +14,7 @@ const ROLES = {
   weight: ["sensor", "water_weight"],
   waterAmount: ["sensor", "water_amount"],
   waterLevel: ["sensor", "water_level"],
+  usedToday: ["sensor", "water_used_today"],
   battery: ["sensor", "battery"],
   batteryState: ["sensor", "battery_state"],
   lastSeen: ["sensor", "last_presence"],
@@ -44,7 +45,7 @@ const LOW_BATTERY = 20;
 const EN = {
   water: "Water", battery: "Battery", filter: "Filter",
   ok: "OK", unknown: "Unknown", due: "Due", inDays: "in {n} d", today: "today", removed: "Removed", charging: "Charging",
-  lastSeen: "Last visit {t}", noVisit: "No visit seen yet", offline: "Offline",
+  lastSeen: "Last visit {t}", noVisit: "No visit seen yet", offline: "Offline", usedToday: "{n} used today",
   pump: "Pump", light: "Light", isOn: "on", isOff: "off",
   flowing: "Flowing", stopped: "Pump off", containerOff: "Water container removed", onBattery: "On battery",
   noDevice: "No PETLIBRO fountain found.",
@@ -59,7 +60,7 @@ type TextKey = keyof Text;
 const DE: Text = {
   water: "Wasser", battery: "Akku", filter: "Filter",
   ok: "OK", unknown: "Unbekannt", due: "Fällig", inDays: "in {n} T.", today: "heute", removed: "Abgenommen", charging: "Lädt",
-  lastSeen: "Zuletzt besucht {t}", noVisit: "Noch kein Besuch gesehen", offline: "Offline",
+  lastSeen: "Zuletzt besucht {t}", noVisit: "Noch kein Besuch gesehen", offline: "Offline", usedToday: "heute {n} verbraucht",
   pump: "Pumpe", light: "Licht", isOn: "an", isOff: "aus",
   flowing: "Wasser fließt", stopped: "Pumpe aus", containerOff: "Wasserbehälter abgenommen", onBattery: "Akkubetrieb",
   noDevice: "Kein PETLIBRO-Brunnen gefunden.",
@@ -349,9 +350,12 @@ class PetlibroMqttFountainCard extends HTMLElement implements States {
     // Title and last visit.
     const seen = this._st("lastSeen");
     const sub = !this._online ? t.offline : seen && !BAD.has(seen.state) ? t.lastSeen.replace("{t}", relativeTime(seen.state, this._lang)) : t.noVisit;
+    // Water used today (drinking and evaporation), once there is any.
+    const used = Number(this._st("usedToday")?.state);
+    const usedText = this._online && Number.isFinite(used) && used > 0 ? ` · ${t.usedToday.replace("{n}", this._fmt("usedToday"))}` : "";
     const head = `
       <div class="head">
-        <div class="titles"><div class="name">${esc(name)}</div><div class="sub" data-info="lastSeen">${esc(sub)}</div></div>
+        <div class="titles"><div class="name">${esc(name)}</div><div class="sub" data-info="lastSeen">${esc(sub + usedText)}</div></div>
       </div>`;
 
     // Tiles. Unknown is shown as unknown, never as OK.

@@ -12,6 +12,7 @@ from custom_components.petlibro_mqtt.protocol import (
 from tests.replay import (
     FIXTURE_FOUNTAIN,
     FIXTURE_FOUNTAIN_UPDATE,
+    FIXTURE_FOUNTAIN_WATER,
     FOUNTAIN_MODEL,
     FOUNTAIN_SERIAL,
     device_messages,
@@ -145,3 +146,79 @@ def test_state_request_answered_with_the_state() -> None:
     assert state.attributes["electricQuantity"] == 100
     assert state.attributes["lightAgingType"] == 1
     assert "code" not in state.attributes
+
+
+def _steady(start: int, weight: int, count: int = 6) -> list[dict[str, Any]]:
+    """`count` samples a second of one weight."""
+    return [_sample(start + i * 1000, weight) for i in range(count)]
+
+
+DAY = "2026-12-18"
+
+
+def _day(ms: int) -> str:
+    return DAY
+
+
+def test_water_used_counts_steady_drops() -> None:
+    water = WaterScale()
+    t = 1797580000000
+    water.add(_steady(t, 2000), _day)
+    # Scale noise of a gram or two: nothing.
+    water.add([*_steady(t + 10_000, 2001), *_steady(t + 20_000, 1999)], _day)
+    assert water.used_on(DAY) == 0
+    # A cat drank 20 g, then 15 g.
+    water.add(_steady(t + 30_000, 1980), _day)
+    water.add(_steady(t + 40_000, 1965), _day)
+    # Pressed on for a moment: never steady, not counted.
+    water.add([_sample(t + 50_000 + i * 1000, 1900 + i * 7) for i in range(4)], _day)
+    water.add(_steady(t + 60_000, 1965), _day)
+    assert water.used_on(DAY) == 35
+    assert water.used_on("2026-12-19") == 0
+
+
+def test_refills_lifts_and_cups_are_not_counted() -> None:
+    water = WaterScale()
+    t = 1797580000000
+    water.add(_steady(t, 1600), _day)
+    # Refilled: a rise.
+    water.add(_steady(t + 10_000, 2100), _day)
+    # 150 g taken out with a cup at once.
+    water.add(_steady(t + 20_000, 1950), _day)
+    # Lifted (the scale read 1 once), emptied, put back empty.
+    water.add([_sample(t + 30_000, 1)], _day)
+    water.add(_steady(t + 40_000, 635), _day)
+    assert water.used_on(DAY) == 0
+    water.add(_steady(t + 50_000, 625), _day)
+    assert water.used_on(DAY) == 10
+
+
+def test_daily_totals_leave_out_the_first_day() -> None:
+    water = WaterScale()
+    days = iter(["2026-12-16", "2026-12-16", "2026-12-17", "2026-12-17", "2026-12-18"])
+    t = 1797580000000
+    for index, weight in enumerate((2000, 1950, 1940, 1880, 1870)):
+        day = next(days)
+        water.add(_steady(t + index * 10_000, weight), lambda ms, day=day: day)
+    # 16 Dec started part way (50 g), 17 Dec 70 g, today so far 10 g.
+    assert water.daily_totals("2026-12-18") == {"2026-12-17": 70}
+    assert water.used_on("2026-12-18") == 10
+    restored = WaterScale.from_dict(json.loads(json.dumps(water.as_dict())))
+    assert restored.daily_totals("2026-12-18") == {"2026-12-17": 70}
+    assert restored.used_on("2026-12-18") == 10
+    # Seven days at most.
+    later = WaterScale(history={f"2026-12-{d:02}": d for d in range(1, 16)})
+    assert list(later.daily_totals("2026-12-16")) == [
+        f"2026-12-{d:02}" for d in range(9, 16)
+    ]
+
+
+def test_water_used_in_the_water_level_capture() -> None:
+    """Cups, emptying and refills of the tests are not counted; the 40 g
+    taken out step by step are."""
+    state = DeviceState(day_of=_day)
+    for _, topic, payload in device_messages(FIXTURE_FOUNTAIN_WATER):
+        msg = parse_message(topic, payload)
+        assert msg is not None
+        state.apply(msg)
+    assert state.water.used_on(DAY) == 40

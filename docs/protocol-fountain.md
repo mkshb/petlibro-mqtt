@@ -108,6 +108,12 @@ the answers to Home Assistant's own state requests local.
   10 s.
 - There is no drink or weight event. Taking 39 g out with a cup: the weight
   rose while pressing on it, then settled about 5 s later.
+- The integration counts water used from the samples: every drop of 3 to
+  100 g between two steady readings (5 samples within 2 g). A rise is a
+  refill, under 300 g the container is off (lifted, the scale read 0 and
+  once 1), a larger drop at once was taken out by hand. Evaporation counts
+  too. How long the water lasts uses the average of the last full days
+  (up to 7), not the first, partial one.
 - The first batch after a restart can hold older samples kept from before.
 
 ## Water level

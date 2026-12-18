@@ -59,7 +59,8 @@ For the Luma:
 For the Dockstream 2 Cordless:
 
 - **State**: water in the container and the fountain's water level (ok,
-  low, or too low with the pump stopped, as its light shows), weight on the
+  low, or too low with the pump stopped, as its light shows), water used
+  today and how many days the water lasts at that rate, weight on the
   scale, water container removed, battery level and state, power supply
   (dock or battery), when the radar last saw a pet, filter replacement,
   Wi-Fi signal, last restart and why (taken off the dock restarts it).
@@ -442,10 +443,11 @@ actions:
 - Tested with one Luma on firmware 1.0.21 and Home Assistant Container. Not
   yet tested on Home Assistant OS or with several Lumas at once.
 - The Dockstream 2 Cordless was tested on one fountain on firmware 0.3.29
-  and 0.3.62, with captures of the app and with the integration itself. No
-  drink counting yet: the fountain sends no drink event, only its scale and
-  radar. On battery it reports the scale only after the radar saw
-  something. With the cloud relay on, change the fountain's light hours in
+  and 0.3.62, with captures of the app and with the integration itself.
+  The fountain sends no drink event: water used is counted from its scale,
+  so evaporation and small amounts taken out by hand count too, and it is
+  not checked with real cats yet. On battery the fountain reports the scale
+  only after the radar saw something. With the cloud relay on, change the fountain's light hours in
   the app: on every connect the cloud sends the app's light window to the
   fountain again.
 - The network guide was checked on UniFi only. The other router recipes
