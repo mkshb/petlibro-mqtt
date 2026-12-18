@@ -594,12 +594,11 @@
     },
     "filter_due": {
       "title": "{name}: time to replace the filter",
-      "description": "The filter of {name} was due on {date}. After replacing it, confirm here or press *Reset filter*: the next replacement is then due in {days} days. A reset in the PETLIBRO app also ends this notice.",
       "fix_flow": {
         "step": {
           "confirm": {
             "title": "Filter replaced?",
-            "description": "Confirm that the filter of {name} was replaced. The next replacement is then due in {days} days."
+            "description": "The filter of {name} was due on {date}. Confirm here once it is replaced: the next replacement is then due in {days} days. *Reset filter* on the device page or a reset in the PETLIBRO app also ends this notice."
           }
         },
         "error": {
@@ -612,12 +611,11 @@
     },
     "camera_address_missing": {
       "title": "{name}: camera address missing",
-      "description": "The camera of {name} needs the device's IP address in your network; without it there is no picture, live view or recording. Give the device a fixed address in your router, then enter it here or in the device's options (*Device address (camera)*). If you do not use the camera, ignore this notice.",
       "fix_flow": {
         "step": {
           "init": {
             "title": "Camera address of {name}",
-            "description": "The IP address of {name} in your network. Give the device a fixed address in your router (DHCP reservation) so it does not change.",
+            "description": "The camera of {name} needs the device's IP address in your network; without it there is no picture, live view or recording. Give the device a fixed address in your router (DHCP reservation) and enter it here. You can also set it later in the device's options (*Device address (camera)*). If you do not use the camera, ignore this notice.",
             "data": {
               "camera_host": "Device address (camera)"
             }

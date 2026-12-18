@@ -594,12 +594,11 @@
     },
     "filter_due": {
       "title": "{name}: Filter wechseln",
-      "description": "Der Filter von {name} war am {date} fällig. Nach dem Wechsel hier bestätigen oder *Filter zurücksetzen* drücken: Der nächste Wechsel ist dann in {days} Tagen fällig. Ein Zurücksetzen in der PETLIBRO-App beendet diese Meldung ebenfalls.",
       "fix_flow": {
         "step": {
           "confirm": {
             "title": "Filter gewechselt?",
-            "description": "Bestätige, dass der Filter von {name} gewechselt wurde. Der nächste Wechsel ist dann in {days} Tagen fällig."
+            "description": "Der Filter von {name} war am {date} fällig. Bestätige hier, sobald er gewechselt ist: Der nächste Wechsel ist dann in {days} Tagen fällig. *Filter zurücksetzen* auf der Geräteseite oder ein Zurücksetzen in der PETLIBRO-App beendet diese Meldung ebenfalls."
           }
         },
         "error": {
@@ -612,12 +611,11 @@
     },
     "camera_address_missing": {
       "title": "{name}: Kamera-Adresse fehlt",
-      "description": "Die Kamera von {name} braucht die IP-Adresse des Geräts in deinem Netz; ohne sie gibt es kein Bild, keine Live-Ansicht und keine Aufnahmen. Gib dem Gerät im Router eine feste Adresse und trage sie hier oder in den Optionen des Geräts ein (*Geräte-Adresse (Kamera)*). Nutzt du die Kamera nicht, ignoriere diese Meldung.",
       "fix_flow": {
         "step": {
           "init": {
             "title": "Kamera-Adresse von {name}",
-            "description": "Die IP-Adresse von {name} in deinem Netz. Gib dem Gerät im Router eine feste Adresse (DHCP-Reservierung), damit sie sich nicht ändert.",
+            "description": "Die Kamera von {name} braucht die IP-Adresse des Geräts in deinem Netz; ohne sie gibt es kein Bild, keine Live-Ansicht und keine Aufnahmen. Gib dem Gerät im Router eine feste Adresse (DHCP-Reservierung) und trage sie hier ein. Du kannst sie auch später in den Optionen des Geräts setzen (*Geräte-Adresse (Kamera)*). Nutzt du die Kamera nicht, ignoriere diese Meldung.",
             "data": {
               "camera_host": "Geräte-Adresse (Kamera)"
             }

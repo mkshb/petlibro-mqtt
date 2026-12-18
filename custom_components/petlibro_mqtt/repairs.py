@@ -12,6 +12,7 @@ from homeassistant.components.repairs import RepairsFlow
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.util import dt as dt_util
 
 from .const import CONF_CAMERA_HOST
 from .coordinator import PetlibroCoordinator
@@ -60,8 +61,10 @@ class ReminderResetFlow(RepairsFlow):
         if target is None:
             return self.async_abort(reason="not_loaded")
         coordinator, reminder = target
+        due = reminder.due_fn(coordinator)
         placeholders = {
             "name": coordinator.display_name,
+            "date": dt_util.as_local(due).date().isoformat() if due else "?",
             "days": str(interval_days(coordinator, reminder)),
         }
         errors: dict[str, str] = {}

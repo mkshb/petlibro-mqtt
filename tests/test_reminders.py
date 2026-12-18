@@ -57,6 +57,7 @@ async def _fix(hass: HomeAssistant, issue_id: str) -> Any:
     flow = await manager.async_init(DOMAIN, data={"issue_id": issue_id})
     assert flow["step_id"] == "confirm"
     assert flow["description_placeholders"]["name"] == "Dockstream"
+    assert flow["description_placeholders"]["date"] == "2026-12-30"
     return await manager.async_configure(flow["flow_id"], {})
 
 
