@@ -188,8 +188,7 @@ into the state, not replace it.
   `fullId` image name), and `lowLitterStatus` / `lowLitterProbability`. The cloud
   answers on `service/sub`, with `code 1001 "pets is empty"` when no pet
   profile matches. The device decides which cat it was and says so in
-  `PET_POTTY_EVENT` (confirmed with a stuffed toy, see below; real cats
-  still to come).
+  `PET_POTTY_EVENT` (see below).
 
   Evidence that detection and recognition run on the device (2026-12-14,
   detections without cats, no reference photos yet):
@@ -269,6 +268,17 @@ into the state, not replace it.
     `weightPottyPetState: false`, once 8 s before it (all 8 visits with an
     event in the captures). `weightPottyPetState` also turns on for 1 to
     3 s without a cat (a paw, the drum returning after a clean).
+
+- Real cats (December 2026, two cats of 1.4 to 1.8 kg with one and two
+  reference photos):
+  - Of 11 visits only 2 got a `PET_POTTY_EVENT`; the cat of the other 9 was
+    chosen by hand. They took 8 to 130 s, so length alone does not explain it.
+  - The tare moved by -4 to +8 g in visits that left little or nothing and by
+    20 to 34 g in five others. Only 2 of those five came with a finding in
+    `AI_DETECTION_EVENTS`.
+  - A visit of 12 s was recorded with 258 g, for a cat of 1.8 kg: probably
+    it was never on the scale as a whole. Less than 500 g is not taken as the
+    weight of a pet.
 
 ### Pet profiles
 

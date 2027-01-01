@@ -104,9 +104,10 @@ app: soft, watery or bloody stool, blood in urine, worms, vomiting).
 1. **Built (2026-12-15)**: urinations and defecations per pet and day from
    the device's own detections; grams left per visit from the tare
    difference; a picture of the drum after the visit (and before it with
-   at least 2 s lead-in) with every video. To check with real cats: are
-   the counts right, is the tare difference usable (urine clumps weigh
-   20 to 80 g, the noise is a few grams)?
+   at least 2 s lead-in) with every video. With real cats the tare
+   difference is usable (-4 to +8 g without, 20 to 34 g with something
+   left), but the device reported a finding in only 2 of 5 such visits. To
+   find out: does it send none, or does it come after we stop looking?
 2. **Optional AI** through Home Assistant's AI Task: the "after" picture,
    cropped to the drum, to a model of the user's choice (local, e.g.
    Ollama, or a cloud service) with a fixed schema (stool yes/no, count,
@@ -121,7 +122,8 @@ app: soft, watery or bloody stool, blood in urine, worms, vomiting).
 - Pet devices exist in the Pets entry (see "Pets" in `architecture.md`).
   Done (2026-12-15): last visit, visits today, last visit duration and
   weight from `PET_POTTY_EVENT` and the AI's `obsWeight` during the visit.
-  To check with real cats: one event per visit? `petWeightMean` (the
+  With real cats `PET_POTTY_EVENT` came in only 2 of 11 visits. To check:
+  do more reference photos help? `petWeightMean` (the
   device's learned weight) once it is filled; an event entity per visit for
   automations; a statistics card.
 - **Recognition without the cloud?** The device computes embeddings and

@@ -49,6 +49,15 @@ def test_weight_during_visit() -> None:
     assert log.during(START + 100_000, 11) is None
 
 
+def test_too_light_for_a_cat_is_no_weight() -> None:
+    log = WeightLog()
+    log.add_detections({"ts": START + 1000, "results": [{"obsWeight": 258.0}]})
+    assert log.during(START, 12) is None
+    # The whole cat counts, without the values of climbing in.
+    log.add_detections({"ts": START + 5000, "results": [{"obsWeight": 1808.0}]})
+    assert log.during(START, 12) == 1808.0
+
+
 def test_state_counts_visits_per_local_day() -> None:
     state = DeviceState()
     state.day_of = lambda ms: "D1" if ms < START + 3_600_000 else "D2"

@@ -2,9 +2,9 @@
 
 Unofficial. Not affiliated with or endorsed by PETLIBRO.
 
-> **Beta.** Tested on one Luma so far. Real cat visits have not been
-> confirmed yet, see [Known limitations](#known-limitations). Reports of what
-> works and what doesn't are very welcome.
+> **Beta.** In daily use with two cats, two Lumas and a fountain in one home;
+> see [Known limitations](#known-limitations). Reports of what works and what
+> doesn't are very welcome.
 
 > [!WARNING]
 > **Cleaning while nobody is watching.** A cleaning started from Home
@@ -200,10 +200,8 @@ records a video of every visit, straight from the camera on your network:
   detections and pets as attributes) and the button *Record video* (30
   seconds, also with recording off: handy to try it out).
 
-Beta: real cat visits have not been recorded yet (see
-[Known limitations](#known-limitations)). How early "cat nearby" and "cat
-inside" come, and whether the device copes with many camera sessions, is
-still to be seen.
+Cats that only walk past or look in start a recording too; the videos
+without a visit can be deleted in the visits card.
 
 ## Dashboard card
 
@@ -363,7 +361,10 @@ image: /local/fountain.jpg              # optional
 Pets bound to the device in the PETLIBRO app get their own devices under a
 *Pets* entry (the list comes from the cloud, so the relay must have been on
 once). Choose reference photos for each pet in the app: the device then
-recognises the cats itself and reports which one it was after each visit.
+tries to recognise the cats itself and reports which one it was after a
+visit. Do not rely on it alone: with one or two photos per cat it named the
+cat in only 2 of the first 11 real visits. You can choose the cat for the
+others in the visits card.
 
 Per pet and device: *Last visit*, *Visits today* (from midnight, local
 time), *Urinations today* and *Defecations today* (from the device's own
@@ -372,7 +373,7 @@ detections), *Last visit duration*, *Weight* (the scale during the visit),
 experimental, the tare drifts by a few grams) and the number of reference
 features. Over all devices: *Last visit*, *Visits today*, *Urinations
 today* and *Defecations today*. Recorded videos are named after the cat
-too. Confirmed with a stuffed toy so far, not yet with real cats.
+too.
 
 Visits the device gives to no pet (the app shows them as *Pet activity*)
 do not count for any cat. The Luma's *Unassigned visits today* counts them:
@@ -453,20 +454,21 @@ actions:
 
 ## Known limitations
 
-- **Real cat visits are not confirmed yet.** Visits were tested with a
-  stuffed toy registered as a pet: the device recognised it, and recording,
-  pet sensors, weight and findings worked. Real cats (other weight,
-  movement, how reliable the findings and the grams left are) will be
-  checked before 0.1.0.
+- **Few real visits so far.** Recording, weight and the grams left worked in
+  the first 11 visits of real cats, all in one Luma.
+- **Urinations and defecations today can be too low.** They count what the
+  device reports: of 5 visits that left 20 g or more, only 2 came with a
+  finding. Why is still open.
 - *Left at last visit* (grams) is experimental: the scale's tare drifts by a
-  few grams.
-- The device names no cat for some visits, for example one of 9 seconds,
-  even when its camera matched the cat; the app lists them as *Pet
+  few grams. In real visits it was -4 to +8 g when little or nothing was
+  left, and 20 to 34 g otherwise.
+- The device names no cat for most visits, sometimes even when its camera
+  matched the cat; the app lists them as *Pet
   activity*. Nothing about them comes over MQTT, so *Unassigned visits
   today* is the integration's own reckoning: a cat on the scale for at
   least 5 seconds while the Luma was idle, without the device's verdict.
-- Tested with one Luma on firmware 1.0.21 and Home Assistant Container. Not
-  yet tested on Home Assistant OS or with several Lumas at once.
+- Tested with Luma firmware 1.0.21 and Home Assistant Container, not yet
+  on Home Assistant OS.
 - The Dockstream 2 Cordless was tested on one fountain on firmware 0.3.29
   and 0.3.62, with captures of the app and with the integration itself.
   The fountain sends no drink event: water used is counted from its scale,

@@ -27,6 +27,9 @@ from typing import Any, TypeIs
 WEIGHT_SLACK_MS = 5000
 # Below this the drum is empty (or a paw on the edge).
 MIN_WEIGHT_G = 100.0
+# Less than this is no weight of a cat: probably it was climbing in or out
+# (seen: 258 g for a cat of 1.8 kg in a visit of 12 s).
+MIN_PET_G = 500.0
 # What a visit can leave in the drum. The tare moves by a few grams on its
 # own (seen: -13 to +6 g); far outside this range the device took something
 # else as its new empty drum (a toy that lay still was tared in at 2.6 kg).
@@ -417,10 +420,15 @@ class WeightLog:
         return start_ms + duration_s * 1000 + WEIGHT_SLACK_MS
 
     def during(self, start_ms: int, duration_s: int) -> float | None:
-        """Median weight from `start_ms` to the end of the visit."""
+        """Median weight from `start_ms` to the end of the visit, without
+        values too low for a cat."""
         end = self._end(start_ms, duration_s)
         for samples in (self._scale, self._ai):
-            values = [weight for stamp, weight in samples if start_ms <= stamp <= end]
+            values = [
+                weight
+                for stamp, weight in samples
+                if start_ms <= stamp <= end and weight >= MIN_PET_G
+            ]
             if values:
                 return round(median(values), 1)
         return None

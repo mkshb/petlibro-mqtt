@@ -63,7 +63,7 @@ from .media import (
     remux_to_mp4,
 )
 from .protocol import Message
-from .protocol.visits import MIN_WEIGHT_G, VisitRecord, scale_samples
+from .protocol.visits import MIN_PET_G, VisitRecord, scale_samples
 from .recordings import Clip, ClipStore, default_root, without_visit, write_meta
 
 if TYPE_CHECKING:
@@ -1098,7 +1098,7 @@ def _visit_of(clip: Clip, start: datetime) -> tuple[int, int, VisitRecord | None
         VisitRecord(
             visit_start,
             duration,
-            weight if weight and weight >= MIN_WEIGHT_G else None,
+            weight if weight and weight >= MIN_PET_G else None,
             [d for d in meta.get("detections") or () if d != "cat"],
             _number(meta.get("waste")),
         ),
@@ -1121,10 +1121,16 @@ def _number(value: Any) -> float | None:
 
 
 def _grams(recording: _Recording) -> int | None:
-    """Weight in grams of what was inside, if it was more than noise."""
-    if recording.weight_scale:
-        return round(median(recording.weight_scale))
+    """Weight in grams of what was inside, if it was more than noise.
+
+    Values of a whole cat come first; lower ones (a cat climbing in) still
+    show that something was there.
+    """
     weight = recording.weight_ai
+    if whole := [grams for grams in recording.weight_scale if grams >= MIN_PET_G]:
+        return round(median(whole))
+    if recording.weight_scale and (weight is None or weight < MIN_PET_G):
+        return round(median(recording.weight_scale))
     return round(weight) if weight and weight >= 50 else None
 
 
