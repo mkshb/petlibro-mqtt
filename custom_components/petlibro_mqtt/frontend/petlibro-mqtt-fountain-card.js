@@ -73,13 +73,18 @@ var FormEditor = class extends HTMLElement {
 };
 
 // src/petlibro-mqtt-fountain-card.ts
-var CARD_VERSION = "0.1.0";
+var CARD_VERSION = "0.2.0";
 var CARD_TAG = "petlibro-mqtt-fountain-card";
 var ROLES = {
   weight: ["sensor", "water_weight"],
   waterAmount: ["sensor", "water_amount"],
   waterLevel: ["sensor", "water_level"],
   usedToday: ["sensor", "water_used_today"],
+  drunkToday: ["sensor", "water_drunk_today"],
+  evaporatedToday: ["sensor", "water_evaporated_today"],
+  drinksToday: ["sensor", "drinks_today"],
+  lastDrink: ["sensor", "last_drink"],
+  daysLeft: ["sensor", "water_days_left"],
   battery: ["sensor", "battery"],
   batteryState: ["sensor", "battery_state"],
   lastSeen: ["sensor", "last_presence"],
@@ -101,6 +106,10 @@ var ROLES = {
 var FOUNTAIN_MARKER = "sensor:water_weight";
 var BAD = /* @__PURE__ */ new Set(["unavailable", "unknown", ""]);
 var LOW_BATTERY = 20;
+var RANGES = [7, 30];
+var ROUNDING_G = 5;
+var HOUR_MS = 36e5;
+var STATISTICS_DELAY_MS = 10 * 6e4;
 var EN = {
   water: "Water",
   battery: "Battery",
@@ -140,6 +149,19 @@ var EN = {
   every: "every",
   calibrate: "Calibrate",
   liftFirst: "Lift the water container off the scale first",
+  statistics: "Water use",
+  nDays: "{n} days",
+  drunk: "Drunk",
+  rest: "Evaporated",
+  undivided: "Other use",
+  drunkToday: "{n} drunk today",
+  drinks: "{n} drinks",
+  oneDrink: "1 drink",
+  lastDrink: "Last drink {t}",
+  lasts: "Pump runs for about {n} more days",
+  perDay: "about {n} g drunk a day",
+  byHour: "Drunk by time of day",
+  oClock: "{a}:00 to {b}:00",
   low: "low",
   tooLow: "too low",
   noWater: "Too little water, pump off",
@@ -184,6 +206,19 @@ var DE = {
   every: "alle",
   calibrate: "Kalibrieren",
   liftFirst: "Erst den Wasserbehälter von der Waage nehmen",
+  statistics: "Wasserverbrauch",
+  nDays: "{n} Tage",
+  drunk: "Getrunken",
+  rest: "Verdunstet",
+  undivided: "Sonstiger Verbrauch",
+  drunkToday: "heute {n} getrunken",
+  drinks: "{n} Trinkvorgänge",
+  oneDrink: "1 Trinkvorgang",
+  lastDrink: "Zuletzt getrunken {t}",
+  lasts: "Pumpe läuft noch etwa {n} Tage",
+  perDay: "etwa {n} g am Tag getrunken",
+  byHour: "Getrunken nach Uhrzeit",
+  oClock: "{a} bis {b} Uhr",
   low: "wenig",
   tooLow: "zu wenig",
   noWater: "Zu wenig Wasser, Pumpe aus",
@@ -237,6 +272,12 @@ var PetlibroMqttFountainCard = class extends HTMLElement {
   _map = null;
   _last = null;
   _online = false;
+  _range = RANGES[0];
+  _stats = null;
+  // What the statistics shown were loaded for: entity, range and hour.
+  _statsKey = "";
+  // The bar whose values are shown, e.g. "day:2026-12-30" or "hour:7".
+  _picked = "";
   static getConfigElement() {
     return document.createElement(`${CARD_TAG}-editor`);
   }
@@ -259,14 +300,167 @@ var PetlibroMqttFountainCard = class extends HTMLElement {
       this._deviceId = deviceId;
       this._map = deviceId ? mapEntities(hass, deviceId) : {};
       this._last = null;
+      this._stats = null;
+      this._statsKey = "";
     }
+    void this._loadStatistics();
     const watched = [hass.formatEntityState, hass.locale, ...Object.values(this._map).map((id) => hass.states[id])];
     if (this._last && watched.length === this._last.length && watched.every((s, i) => s === this._last?.[i])) return;
     this._last = watched;
     this._render();
   }
+  // ── statistics ─────────────────────────────────────────────
+  // From Home Assistant's long-term statistics, so nothing is stored twice
+  // and the days before an update count too. Loaded again every hour.
+  async _loadStatistics() {
+    const hass = this._hass;
+    const used = this._map?.usedToday;
+    const drunk = this._map?.drunkToday;
+    const evaporated = this._map?.evaporatedToday;
+    if (!hass || !used || !drunk || !evaporated) return;
+    const hour = Math.floor((Date.now() - STATISTICS_DELAY_MS) / HOUR_MS);
+    const key = [used, drunk, this._range, hour].join("|");
+    if (key === this._statsKey) return;
+    this._statsKey = key;
+    const query = (ids, period) => hass.callWS({
+      type: "recorder/statistics_during_period",
+      start_time: new Date(Date.now() - (this._range + 1) * 24 * HOUR_MS).toISOString(),
+      statistic_ids: ids,
+      period,
+      types: ["change"],
+      units: { mass: "g" }
+    });
+    try {
+      const [byDay, byHour] = await Promise.all([query([used, drunk, evaporated], "day"), query([drunk], "hour")]);
+      if (key !== this._statsKey) return;
+      this._stats = this._useStatistics(byDay[used] ?? [], byDay[drunk] ?? [], byDay[evaporated] ?? [], byHour[drunk] ?? []);
+    } catch {
+      if (key !== this._statsKey) return;
+      this._stats = null;
+    }
+    this._render();
+  }
+  // The day (YYYY-MM-DD) in Home Assistant's time zone.
+  _dayOf(ms) {
+    return new Date(ms).toLocaleDateString("sv-SE", { timeZone: this._hass?.config?.time_zone });
+  }
+  _useStatistics(used, drunk, evaporated, hours) {
+    const grams = (rows) => new Map(rows.map((r) => [this._dayOf(r.start), Math.max(r.change ?? 0, 0)]));
+    const usedBy = grams(used);
+    const drunkBy = grams(drunk);
+    const evaporatedBy = grams(evaporated);
+    const today = (/* @__PURE__ */ new Date(`${this._dayOf(Date.now())}T12:00:00Z`)).getTime();
+    const days = [];
+    for (let back = this._range - 1; back >= 0; back--) {
+      const day = new Date(today - back * 24 * HOUR_MS).toISOString().slice(0, 10);
+      days.push({ day, used: usedBy.get(day) ?? 0, drunk: drunkBy.get(day) ?? null, evaporated: evaporatedBy.get(day) ?? 0 });
+    }
+    const perHour = new Array(24).fill(0);
+    const first = days[0].day;
+    const hourOf = new Intl.DateTimeFormat("en-GB", { hour: "numeric", hourCycle: "h23", timeZone: this._hass?.config?.time_zone });
+    for (const row of hours) {
+      if (this._dayOf(row.start) < first) continue;
+      const hour = Number(hourOf.format(row.start));
+      perHour[hour] = (perHour[hour] ?? 0) + Math.max(row.change ?? 0, 0);
+    }
+    return { days, hours: perHour };
+  }
+  // Today's bar follows the sensors: the statistics are an hour behind.
+  _days() {
+    const live = (role) => {
+      const s = this._st(role);
+      return s && !BAD.has(s.state) && s.attributes?.unit_of_measurement === "g" ? Number(s.state) : null;
+    };
+    const today = this._dayOf(Date.now());
+    return (this._stats?.days ?? []).map(
+      (d) => d.day === today ? { ...d, used: live("usedToday") ?? d.used, drunk: live("drunkToday") ?? d.drunk, evaporated: live("evaporatedToday") ?? d.evaporated } : d
+    );
+  }
+  _date(day, options) {
+    return (/* @__PURE__ */ new Date(`${day}T12:00:00Z`)).toLocaleDateString(this._lang, { ...options, timeZone: "UTC" });
+  }
+  _statistics() {
+    if (!this._stats) return "";
+    const t = this._t;
+    const days = this._days();
+    const g = (value) => `${Math.round(value)} g`;
+    const other = (d) => {
+      const left2 = d.used - (d.drunk ?? 0) - d.evaporated;
+      return left2 >= ROUNDING_G || d.drunk === null ? Math.max(left2, 0) : 0;
+    };
+    const total = (d) => (d.drunk ?? 0) + d.evaporated + other(d);
+    const top = Math.max(...days.map(total), 1);
+    const percent = (value, max) => `${(value / max * 100).toFixed(1)}%`;
+    const bar = (key, text, parts, max) => {
+      const label = esc(text);
+      const fills = parts.filter(([, v]) => v > 0).map(([cls, v]) => `<i class="${cls}" style="height:${percent(v, max)}"></i>`);
+      return `<button class="bar ${this._picked === key ? "picked" : ""}" data-bar="${key}" data-text="${label}" aria-label="${label}">${fills.join("")}</button>`;
+    };
+    const dayText = (d) => {
+      const date = this._date(d.day, { weekday: "short", day: "numeric", month: "short" });
+      const values = d.drunk === null ? [] : [`${t.drunk} ${g(d.drunk)}`, `${t.rest} ${g(d.evaporated)}`];
+      if (d.drunk === null || other(d) > 0) values.push(`${t.undivided} ${g(other(d))}`);
+      return `${date}: ${values.join(", ")}`;
+    };
+    const dayBars = days.map(
+      (d) => bar(`day:${d.day}`, dayText(d), [["undivided", other(d)], ["rest", d.evaporated], ["drunk", d.drunk ?? 0]], top)
+    );
+    const dayTicks = days.map(
+      (d, i) => `<span>${this._range <= 7 ? esc(this._date(d.day, { weekday: "short" })) : (days.length - 1 - i) % 7 === 0 ? esc(this._date(d.day, { day: "numeric", month: "numeric" })) : ""}</span>`
+    );
+    const divided = days.some((d) => d.drunk !== null);
+    const legend = [
+      ...divided ? [["drunk", t.drunk], ["rest", t.rest]] : [],
+      ...days.some((d) => other(d) > 0) ? [["undivided", t.undivided]] : []
+    ].map(([cls, label]) => `<span class="key"><i class="${cls}"></i>${esc(label)}</span>`);
+    const full = days.slice(0, -1).filter((d) => d.drunk !== null).slice(1);
+    const average = full.length ? full.reduce((sum, d) => sum + (d.drunk ?? 0), 0) / full.length : null;
+    const facts = [];
+    const last = this._st("lastDrink");
+    if (last && !BAD.has(last.state)) facts.push(t.lastDrink.replace("{t}", relativeTime(last.state, this._lang)));
+    if (average !== null) facts.push(t.perDay.replace("{n}", String(Math.round(average))));
+    const left = Number(this._st("daysLeft")?.state);
+    if (this._ok("daysLeft") && Number.isFinite(left)) facts.push(t.lasts.replace("{n}", left.toLocaleString(this._lang, { maximumFractionDigits: 1 })));
+    const hours = this._stats.hours;
+    const most = Math.max(...hours);
+    const hourBars = hours.map((v, h) => bar(`hour:${h}`, `${t.oClock.replace("{a}", String(h)).replace("{b}", String(h + 1))}: ${g(v)}`, [["drunk", v]], most));
+    const hourTicks = hours.map((_, h) => `<span>${h % 6 === 0 ? h : ""}</span>`);
+    const picked = (kind, bars) => {
+      const shown = this._picked.startsWith(kind) ? bars.find((b) => b.includes(`data-bar="${this._picked}"`)) : void 0;
+      return shown?.match(/data-text="([^"]*)"/)?.[1] ?? "";
+    };
+    return `
+      <div class="stats ${this._hass?.themes?.darkMode ? "dark" : ""}">
+        <div class="shead"><span class="group">${esc(t.statistics)}</span>
+          <span class="ranges">${RANGES.map((n) => `<button data-range="${n}" class="${n === this._range ? "on" : ""}" aria-pressed="${n === this._range}">${esc(t.nDays.replace("{n}", String(n)))}</button>`).join("")}</span></div>
+        ${facts.length ? `<div class="facts">${facts.map((f) => `<span>${esc(f)}</span>`).join("")}</div>` : ""}
+        <div class="max">${g(top)}</div>
+        <div class="plot days">${dayBars.join("")}</div>
+        <div class="ticks">${dayTicks.join("")}</div>
+        <div class="legend">${legend.join("")}</div>
+        <div class="readout" data-readout="day" aria-live="polite">${picked("day:", dayBars)}</div>
+        ${most > 0 ? `
+        <div class="shead"><span class="sub2">${esc(t.byHour)}</span></div>
+        <div class="max">${g(most)}</div>
+        <div class="plot hours">${hourBars.join("")}</div>
+        <div class="ticks">${hourTicks.join("")}</div>
+        <div class="readout" data-readout="hour" aria-live="polite">${picked("hour:", hourBars)}</div>` : ""}
+      </div>`;
+  }
+  // Show a bar's values below its chart, without drawing the card again.
+  _pick(el) {
+    const key = el.dataset.bar ?? "";
+    if (key === this._picked) return;
+    this._picked = key;
+    const root = this.shadowRoot;
+    for (const other of root.querySelectorAll(".bar.picked")) other.classList.remove("picked");
+    el.classList.add("picked");
+    for (const readout of root.querySelectorAll("[data-readout]")) {
+      readout.textContent = key.startsWith(`${readout.dataset.readout}:`) ? el.dataset.text ?? "" : "";
+    }
+  }
   getCardSize() {
-    return 8;
+    return 12;
   }
   getGridOptions() {
     return { columns: 12, min_columns: 6 };
@@ -382,6 +576,12 @@ var PetlibroMqttFountainCard = class extends HTMLElement {
       const root2 = this.attachShadow({ mode: "open" });
       root2.addEventListener("click", (ev) => this._onClick(ev));
       root2.addEventListener("change", (ev) => this._onChange(ev));
+      for (const type of ["pointerover", "focusin"]) {
+        root2.addEventListener(type, (ev) => {
+          const bar = ev.target?.closest("[data-bar]");
+          if (bar) this._pick(bar);
+        });
+      }
     }
     const root = this.shadowRoot;
     if (!this._hass || !this._config) return;
@@ -416,7 +616,13 @@ var PetlibroMqttFountainCard = class extends HTMLElement {
     const seen = this._st("lastSeen");
     const sub = !this._online ? t.offline : seen && !BAD.has(seen.state) ? t.lastSeen.replace("{t}", relativeTime(seen.state, this._lang)) : t.noVisit;
     const used = Number(this._st("usedToday")?.state);
-    const usedText = this._online && Number.isFinite(used) && used > 0 ? ` · ${t.usedToday.replace("{n}", this._fmt("usedToday"))}` : "";
+    const drinks = Number(this._st("drinksToday")?.state);
+    let usedText = "";
+    if (this._online && map.drunkToday && drinks > 0) {
+      usedText = ` · ${t.drunkToday.replace("{n}", this._fmt("drunkToday"))} (${drinks === 1 ? t.oneDrink : t.drinks.replace("{n}", String(drinks))})`;
+    } else if (this._online && !map.drunkToday && Number.isFinite(used) && used > 0) {
+      usedText = ` · ${t.usedToday.replace("{n}", this._fmt("usedToday"))}`;
+    }
     const head = `
       <div class="head">
         <div class="titles"><div class="name">${esc(name)}</div><div class="sub" data-info="lastSeen">${esc(sub + usedText)}</div></div>
@@ -454,6 +660,7 @@ var PetlibroMqttFountainCard = class extends HTMLElement {
           ${head}
           ${tiles}
           ${actions}
+          ${this._statistics()}
           <div class="rows">${rows}</div>
         </div>
       </ha-card>`;
@@ -465,10 +672,20 @@ var PetlibroMqttFountainCard = class extends HTMLElement {
     }
   }
   _onClick(ev) {
-    const el = ev.target?.closest("[data-toggle],[data-press],[data-info]");
+    const el = ev.target?.closest("[data-toggle],[data-press],[data-info],[data-range],[data-bar]");
     if (!el || el.disabled) return;
     const d = el.dataset;
     const map = this._map ?? {};
+    if (d.bar) {
+      this._pick(el);
+      return;
+    }
+    if (d.range) {
+      this._range = Number(d.range);
+      this._picked = "";
+      void this._loadStatistics();
+      return;
+    }
     if (d.toggle && map[d.toggle]) {
       void this._call("switch", this.on(d.toggle) ? "turn_off" : "turn_on", { entity_id: map[d.toggle] });
     } else if (d.press && map[d.press]) {
@@ -530,6 +747,32 @@ var STYLE = `
     display: flex; align-items: center; justify-content: center; gap: 6px; --mdc-icon-size: 20px; }
   .action.on { background: var(--primary-color); color: var(--text-primary-color, #fff); }
   .astate { font-weight: 400; opacity: 0.85; }
+  .stats { --drunk: #257de0; --rest: #00b894; --undivided: var(--disabled-color, #9e9e9e); display: flex; flex-direction: column; }
+  .stats.dark { --drunk: #338ced; --rest: #00a888; }
+  .shead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .shead .group { margin: 0; }
+  .sub2 { margin-top: 8px; font-size: 0.85em; color: var(--secondary-text-color); }
+  .ranges { display: flex; gap: 4px; }
+  .ranges button { font-size: 0.8em; padding: 4px 10px; border-radius: 12px; color: var(--secondary-text-color); }
+  .ranges button.on { background: var(--secondary-background-color); color: var(--primary-text-color); font-weight: 500; }
+  .facts { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 6px; font-size: 0.9em; }
+  .max { margin-top: 6px; font-size: 0.7em; color: var(--secondary-text-color); border-bottom: 1px solid var(--divider-color); }
+  .plot { display: flex; align-items: stretch; height: 84px; border-bottom: 1px solid var(--divider-color); }
+  .plot.hours { height: 48px; }
+  .bar { flex: 1; min-width: 0; padding: 0 1px; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
+  .bar i { display: block; width: 100%; max-width: 24px; flex: none; box-sizing: border-box; background-clip: padding-box; }
+  .bar i:first-child { border-radius: 4px 4px 0 0; }
+  .bar i + i { border-top: 2px solid transparent; }
+  .bar.picked, .bar:focus-visible { background: var(--secondary-background-color); outline: none; }
+  i.drunk { background-color: var(--drunk); }
+  i.rest { background-color: var(--rest); }
+  i.undivided { background-color: var(--undivided); }
+  .ticks { display: flex; font-size: 0.7em; color: var(--secondary-text-color); }
+  .ticks span { flex: 1; min-width: 0; text-align: center; white-space: nowrap; display: flex; justify-content: center; overflow: visible; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; font-size: 0.8em; color: var(--secondary-text-color); }
+  .key { display: flex; align-items: center; gap: 6px; }
+  .key i { width: 10px; height: 10px; border-radius: 2px; }
+  .readout { min-height: 1.4em; margin-top: 4px; font-size: 0.85em; }
   .rows { display: flex; flex-direction: column; }
   .group { margin: 16px 0 2px; font-size: 0.75em; font-weight: 500; letter-spacing: 0.04em; text-transform: uppercase;
     color: var(--secondary-text-color); }

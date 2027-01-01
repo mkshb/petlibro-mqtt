@@ -197,6 +197,18 @@
       "water_used_today": {
         "name": "Wasserverbrauch heute"
       },
+      "water_drunk_today": {
+        "name": "Heute getrunken"
+      },
+      "water_evaporated_today": {
+        "name": "Heute verdunstet"
+      },
+      "drinks_today": {
+        "name": "Trinkvorgänge heute"
+      },
+      "last_drink": {
+        "name": "Zuletzt getrunken"
+      },
       "water_days_left": {
         "name": "Wasser reicht noch"
       }

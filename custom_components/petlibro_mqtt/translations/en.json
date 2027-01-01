@@ -197,6 +197,18 @@
       "water_used_today": {
         "name": "Water used today"
       },
+      "water_drunk_today": {
+        "name": "Water drunk today"
+      },
+      "water_evaporated_today": {
+        "name": "Water evaporated today"
+      },
+      "drinks_today": {
+        "name": "Drinks today"
+      },
+      "last_drink": {
+        "name": "Last drink"
+      },
       "water_days_left": {
         "name": "Water lasts"
       }

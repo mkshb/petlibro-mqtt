@@ -60,10 +60,12 @@ For the Dockstream 2 Cordless:
 
 - **State**: water in the container and the fountain's water level (ok,
   low, or too low with the pump stopped, as its light shows), water used
-  today and how many days the water lasts at that rate, weight on the
-  scale, water container removed, battery level and state, power supply
+  today, weight on the scale, water container removed, battery level and state, power supply
   (dock or battery), when the radar last saw a pet, filter replacement,
   Wi-Fi signal, last restart and why (taken off the dock restarts it).
+- **Drinking**: drunk today, number of drinks today, the last drink with its
+  amount, and what evaporated today. How many days the pump keeps running at
+  the rate of the last three full days, before the water gets too low.
 - **Settings**: pump on/off, pump mode (continuous or pet-sensing flow),
   light, light hours and window, filter reminder light, low-water threshold.
 - **Scale calibration**, as in the app: with the water container lifted.
@@ -343,6 +345,12 @@ counts them, and turns into a warning with *low* or *too low* like the
 fountain's light. Tap a tile or the state for the entity's details and
 history.
 
+**Water use** shows the last 7 or 30 days, divided into drunk and evaporated,
+and at what time of day the cats drink. Tap a bar for its values. The days
+come from Home Assistant's long-term statistics. Days from before 0.1.0b8 are
+shown undivided, as *Other use*, and so is water lost while the fountain was
+filled or cleaned.
+
 | Option | Meaning |
 |---|---|
 | Device | Which fountain. Optional with only one. |
@@ -471,9 +479,10 @@ actions:
   on Home Assistant OS.
 - The Dockstream 2 Cordless was tested on one fountain on firmware 0.3.29
   and 0.3.62, with captures of the app and with the integration itself.
-  The fountain sends no drink event: water used is counted from its scale,
-  so evaporation and small amounts taken out by hand count too, and it is
-  not checked with real cats yet. On battery the fountain reports the scale
+  The fountain sends no drink event and cannot tell cats apart. What
+  the scale loses with nobody there counts as evaporated, the rest as drunk;
+  a visit that takes at least 3 g is a drink. Up to 100 g taken out by hand
+  counts as a drink. The amounts are estimates. On battery the fountain reports the scale
   only after the radar saw something. With the cloud relay on, change the fountain's light hours in
   the app: on every connect the cloud sends the app's light window to the
   fountain again.

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { $, $$, FakeHass, iso, loadCard, mount, plain, texts } from "./helpers.mjs";
+import { $, $$, FakeHass, iso, loadCard, localDay, mount, plain, settle, texts } from "./helpers.mjs";
 
 const NOW = Date.now();
 
@@ -214,4 +214,79 @@ test("stub config picks the fountain, not another device", async () => {
   hass.add("button.luma_level", "unknown", { key: "level", device: "luma" });
   const Card = window.customElements.get("petlibro-mqtt-fountain-card");
   assert.deepEqual(plain(Card.getStubConfig(hass)), { device_id: "dev1" });
+});
+
+const DAY = 86400e3;
+const midnight = (back) => Date.parse(`${localDay(NOW - back * DAY)}T00:00:00Z`);
+
+// The sensors that tell drinking apart, and the recorder's statistics: the
+// day before yesterday only the total, yesterday divided, today an hour old.
+function hassWithStatistics() {
+  const hass = hassWithFountain();
+  const add = (id, state, key, unit) => hass.add(id, state, { key, attributes: unit ? { unit_of_measurement: unit } : {} });
+  add("sensor.dockstream_used_today", "90", "water_used_today", "g");
+  add("sensor.dockstream_drunk_today", "70", "water_drunk_today", "g");
+  add("sensor.dockstream_evaporated_today", "18", "water_evaporated_today", "g");
+  add("sensor.dockstream_drinks_today", "6", "drinks_today");
+  add("sensor.dockstream_last_drink", iso(NOW - 3 * 3600e3), "last_drink");
+  add("sensor.dockstream_days_left", "4.6", "water_days_left", "d");
+  hass.wsHandler = ({ period, statistic_ids: ids }) => {
+    const used = [{ start: midnight(2), change: 150 }, { start: midnight(1), change: 160 }, { start: midnight(0), change: 40 }];
+    const drunk = [{ start: midnight(1), change: 120 }, { start: midnight(0), change: 30 }];
+    const evaporated = [{ start: midnight(1), change: 20 }, { start: midnight(0), change: 5 }];
+    const hours = [{ start: midnight(1) + 7 * 3600e3, change: 80 }, { start: midnight(1) + 19 * 3600e3, change: 40 }];
+    return period === "hour" ? { [ids[0]]: hours } : { [ids[0]]: used, [ids[1]]: drunk, [ids[2]]: evaporated };
+  };
+  return hass;
+}
+
+test("water use per day and by time of day", async () => {
+  const window = loadCard("fountain");
+  let hass = hassWithStatistics();
+  const card = await mount(window, "fountain", {}, hass);
+  assert.equal($(card, ".sub").textContent, "Last visit 10 minutes ago · 70 drunk today (6 drinks)");
+  assert.deepEqual(texts(card, ".facts span"), ["Last drink 3 hours ago", "Pump runs for about 4.6 more days"]);
+  const bars = $$(card, ".plot.days .bar");
+  assert.equal(bars.length, 7);
+  // Today from the sensors, not from the statistics.
+  const label = (back) => bars[6 - back].getAttribute("aria-label").replace(/^.*?: /, "");
+  assert.deepEqual([label(0), label(1), label(2), label(3)], [
+    "Drunk 70 g, Evaporated 18 g",
+    "Drunk 120 g, Evaporated 20 g, Other use 20 g",
+    "Other use 150 g",
+    "Other use 0 g",
+  ]);
+  assert.equal($(card, ".max").textContent, "160 g");
+  assert.deepEqual([...bars[5].querySelectorAll("i")].map((i) => [i.className, i.style.height]), [["undivided", "12.5%"], ["rest", "12.5%"], ["drunk", "75%"]]);
+  assert.deepEqual(texts(card, ".key"), ["Drunk", "Evaporated", "Other use"]);
+  const hours = $$(card, ".plot.hours .bar");
+  assert.equal(hours.length, 24);
+  assert.equal(hours[7].getAttribute("aria-label"), "7:00 to 8:00: 80 g");
+  // A bar's values stay below the chart, also when the card draws again.
+  bars[5].click();
+  assert.match($(card, '[data-readout="day"]').textContent, /: Drunk 120 g, Evaporated 20 g, Other use 20 g$/);
+  card.hass = hass = hass.set("sensor.dockstream_battery", "50");
+  assert.match($(card, '[data-readout="day"]').textContent, /: Drunk 120 g, Evaporated 20 g, Other use 20 g$/);
+  $$(card, ".plot.hours .bar")[19].dispatchEvent(new window.Event("pointerover", { bubbles: true }));
+  assert.equal($(card, '[data-readout="day"]').textContent, "");
+  assert.equal($(card, '[data-readout="hour"]').textContent, "19:00 to 20:00: 40 g");
+  // Nothing new to ask for: not asked again.
+  assert.equal(hass.ws.length, 2);
+  $(card, '[data-range="30"]').click();
+  await settle();
+  assert.equal(hass.ws.length, 4);
+  assert.equal($$(card, ".plot.days .bar").length, 30);
+});
+
+test("no statistics: the card does without", async () => {
+  const window = loadCard("fountain");
+  const hass = hassWithStatistics();
+  hass.wsHandler = () => Promise.reject(new Error("unknown command"));
+  const card = await mount(window, "fountain", {}, hass);
+  assert.equal($(card, ".stats"), null);
+  assert.equal($$(card, ".tile").length, 3);
+  // An integration without the new sensors asks for nothing.
+  const old = hassWithFountain();
+  await mount(window, "fountain", {}, old);
+  assert.equal(old.ws.length, 0);
 });

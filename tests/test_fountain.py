@@ -294,18 +294,44 @@ async def test_water_used_today(
     assert used.attributes["state_class"] == "total"
     assert used.attributes["last_reset"] == "2026-12-18T00:00:00+01:00"
     assert _state(hass, "sensor.dockstream_water_lasts") == "unknown"
+    for key in ("water_drunk_today", "water_evaporated_today", "drinks_today"):
+        sensor = hass.states.get(f"sensor.dockstream_{key}")
+        assert sensor is not None
+        assert sensor.attributes["state_class"] == "total"
+        assert sensor.attributes["last_reset"] == "2026-12-18T00:00:00+01:00"
+        # Taken out while filling it: neither drunk nor evaporated.
+        assert sensor.state == "0"
+    last = hass.states.get("sensor.dockstream_last_drink")
+    assert last is not None
+    assert last.state == "unknown"
+    assert last.attributes["amount"] is None
 
 
 def test_days_the_water_lasts() -> None:
     water = WaterScale(
-        weight=1628,
+        weight=2228,
         sample_ts=1797580000000,
-        history={"2026-12-15": 90, "2026-12-16": 200, "2026-12-17": 300},
-        started="2026-12-15",
+        history={
+            "2026-12-12": 500,
+            "2026-12-13": 6,
+            "2026-12-14": 6,
+            "2026-12-15": 100,
+            "2026-12-16": 200,
+            "2026-12-17": 300,
+        },
+        started="2026-12-12",
     )
     state = DeviceState(water=water, day_of=lambda ms: "2026-12-18")
-    # 1000 g of water, 250 g a day (the first, partial day left out).
-    assert plwf116.water_days_left(state) == 4.0
+    # 1600 g of water, 750 g until the pump stops, 200 g a day (the last
+    # three full days).
+    assert plwf116.water_days_left(state) == 3.8
+    state.attributes["lackWater"] = 1000
+    assert plwf116.water_days_left(state) == 3.0
+    water.weight = 1400
+    assert plwf116.water_days_left(state) == 0
+    # Only the first, partial day so far.
+    water.history = {"2026-12-12": 500}
+    assert plwf116.water_days_left(state) is None
     assert plwf116.water_days_left(DeviceState(water=WaterScale(weight=1628))) is None
 
 
