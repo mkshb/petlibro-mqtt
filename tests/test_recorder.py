@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import shutil
 import threading
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from PIL import Image
@@ -1140,6 +1141,25 @@ async def test_assign_a_recording_made_before_this_version(
     assert await coordinator.recorder.async_assign("2026-12-15", "080000", 7)
     start = int(datetime.fromisoformat("2026-12-15T08:00:00+01:00").timestamp() * 1000)
     assert coordinator.data.visits[7].last_start == start
+
+
+@pytest.mark.parametrize(
+    ("scale", "ai", "expected"),
+    [
+        ([258.0, 300.0, 1790.0, 1808.0, 1810.0], None, 1808),
+        ([258.0], 1805.0, 1805),
+        # Too light for a cat, but something was there.
+        ([258.0], None, 258),
+        ([258.0], 120.0, 258),
+        ([], 30.0, None),
+        ([], None, None),
+    ],
+)
+def test_weight_of_a_recording(
+    scale: list[float], ai: float | None, expected: int | None
+) -> None:
+    recording = SimpleNamespace(weight_scale=scale, weight_ai=ai)
+    assert recorder_module._grams(recording) == expected
 
 
 NO_VISIT = {"trigger": "visit", "weight": None, "pets": [], "detections": ["cat"]}

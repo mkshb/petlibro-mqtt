@@ -17,6 +17,11 @@
   to an empty container, and uses the average of the last 3 full days
   instead of 7. It shows fewer days than before.
 
+### Fixed
+
+- A cat that was only partly on the scale no longer gets a weight of a few
+  hundred grams: less than 500 g is not taken as the weight of a pet.
+
 ## 0.1.0b7 (beta)
 
 ### Added
