@@ -14,7 +14,8 @@ jobs:
         with:
           python-version: "3.14"
       - name: Install
-        run: pip install pytest-homeassistant-custom-component==0.13.375 PyTurboJPEG av==19.0.0 numpy ruff mypy==2.4.1 amqtt==0.12.2
+        # habluetooth 10 dropped a name the test plugin patches (recover_adapter).
+        run: pip install pytest-homeassistant-custom-component==0.13.375 habluetooth==8.1.0 PyTurboJPEG av==19.0.0 numpy ruff mypy==2.4.1 amqtt==0.12.2
       - name: Ruff
         run: |
           ruff check .
@@ -40,7 +41,8 @@ jobs:
         with:
           python-version: "3.14"
       - name: Install the newest test package
-        run: pip install --upgrade pytest-homeassistant-custom-component PyTurboJPEG av numpy amqtt
+        # habluetooth: see above; drop the limit when the plugin supports 10.
+        run: pip install --upgrade pytest-homeassistant-custom-component "habluetooth<10" PyTurboJPEG av numpy amqtt
       - name: Pytest
         run: pytest -q
 
