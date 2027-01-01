@@ -40,6 +40,7 @@ export interface HomeAssistant {
   language?: string;
   locale?: { language?: string; time_zone?: string };
   config?: { time_zone?: string };
+  themes?: { darkMode?: boolean };
   user?: { is_admin?: boolean };
   formatEntityState?(stateObj: HassEntity, state?: string): string;
   localize?(key: string, ...args: unknown[]): string;

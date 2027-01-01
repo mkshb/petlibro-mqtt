@@ -222,3 +222,100 @@ def test_water_used_in_the_water_level_capture() -> None:
         assert msg is not None
         state.apply(msg)
     assert state.water.used_on(DAY) == 40
+    # Taken out while filling it: neither drunk nor evaporated.
+    assert state.water.drunk_on(DAY) == state.water.evaporated_on(DAY) == 0
+
+
+T0 = 1797580000000
+
+
+def _at(
+    second: int, weight: int, count: int = 6, radar: bool = False
+) -> list[dict[str, Any]]:
+    """`count` samples a second from `second` on."""
+    return [_sample(T0 + (second + i) * 1000, weight, radar) for i in range(count)]
+
+
+def _today(water: WaterScale) -> tuple[int, int, int, int]:
+    return (
+        water.used_on(DAY),
+        water.drunk_on(DAY),
+        water.drinks_on(DAY),
+        water.evaporated_on(DAY),
+    )
+
+
+def test_drunk_is_what_a_visit_took() -> None:
+    water = WaterScale()
+    water.add(_at(0, 2000), _day)
+    # Evaporated while nobody was there.
+    water.add(_at(3600, 1996), _day)
+    assert _today(water) == (4, 0, 0, 4)
+    # A cat: 20 g, known once the radar has been quiet for 30 s.
+    water.add(_at(3610, 1996, 3, radar=True), _day)
+    water.add(_at(3620, 1976, 20), _day)
+    assert water.drunk_on(DAY) == 0
+    assert water.evaporated_on(DAY) == 4
+    water.add(_at(3640, 1976, 10), _day)
+    assert _today(water) == (24, 20, 1, 4)
+    assert (water.last_drink, water.last_drink_amount) == (T0 + 3612_000, 20)
+    # Back a minute later: still the same drink.
+    water.add([*_at(3670, 1976, 1, radar=True), *_at(3680, 1970, 40)], _day)
+    assert _today(water) == (30, 26, 1, 4)
+    assert water.last_drink_amount == 26
+    # Walking past takes nothing.
+    water.add([*_at(4000, 1970, 2, radar=True), *_at(4002, 1970, 40)], _day)
+    assert _today(water) == (30, 26, 1, 4)
+    # An hour later: another one. Saved and restored on the way.
+    water = WaterScale.from_dict(json.loads(json.dumps(water.as_dict())))
+    water.add([*_at(7600, 1970), *_at(7606, 1970, 2, radar=True)], _day)
+    water.add(_at(7610, 1960, 40), _day)
+    assert _today(water) == (40, 36, 2, 4)
+    assert water.last_drink_amount == 10
+    assert water.drunk_on("2026-12-19") == 0
+
+
+def test_no_drink_when_filled_lifted_or_scooped() -> None:
+    water = WaterScale()
+    water.add(_at(0, 1600), _day)
+    # Filled by hand, in front of the radar.
+    water.add([*_at(10, 1600, 2, radar=True), *_at(15, 2100, 50)], _day)
+    # 150 g taken out at once.
+    water.add([*_at(100, 2100, 2, radar=True), *_at(105, 1950, 50)], _day)
+    # Lifted and put back 20 g lighter.
+    water.add([*_at(200, 1950, 2, radar=True), *_at(203, 0, 3)], _day)
+    water.add([*_at(210, 1930, 2, radar=True), *_at(212, 1930, 50)], _day)
+    assert _today(water) == (0, 0, 0, 0)
+    assert water.last_drink is None
+
+
+def test_drinks_on_battery() -> None:
+    """Samples come only for 45 s after the radar saw something; what
+    evaporated since the last ones is not drunk."""
+    water = WaterScale()
+    water.add([*_at(0, 2000, 6, radar=True), *_at(6, 2000, 39)], _day)
+    water.add([*_at(7200, 1996, 6, radar=True), *_at(7206, 1981, 39)], _day)
+    assert _today(water) == (19, 15, 1, 4)
+    # The samples end before the visit does: counted with the next one.
+    water.add([*_at(9000, 1981, 6, radar=True), *_at(9006, 1971, 20)], _day)
+    assert water.drunk_on(DAY) == 15
+    water.add(_at(9600, 1971, 1, radar=True), _day)
+    assert water.drunk_on(DAY) == 25
+    assert water.last_drink == T0 + 9005_000
+
+
+def test_restored_from_before_drinks_were_counted() -> None:
+    water = WaterScale.from_dict({"day": DAY, "used": 161, "baseline": 2000})
+    water.add([*_at(0, 2000), *_at(3600, 1996)], _day)
+    assert _today(water) == (165, 0, 0, 4)
+
+
+def test_new_day_starts_at_zero() -> None:
+    water = WaterScale()
+    water.add([*_at(0, 2000), *_at(6, 2000, 1, radar=True), *_at(8, 1990, 40)], _day)
+    assert water.drunk_on(DAY) == 10
+    water.add(_at(50_000, 1985), lambda ms: "2026-12-19")
+    assert water.drunk_on(DAY) == water.drinks_on(DAY) == 0
+    assert water.drunk_on("2026-12-19") == 0
+    assert water.evaporated_on("2026-12-19") == 5
+    assert water.last_drink_amount == 10
