@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Say which cat it was**: open a visit in the visits card and choose the
+  pet (administrators). The visit then counts for that pet: last visit,
+  visits, urinations and defecations today, duration and weight. Also
+  corrects a wrong verdict of the device, or takes one back. Kept in Home
+  Assistant only; the PETLIBRO app does not learn about it.
+
+### Changed
+
+- **Only real visits are recorded.** The camera also sees cats that walk past
+  or look in, and every one of them left a video. Now a video is kept only if
+  the cat was on the scale for at least 3 seconds, the device gave the visit
+  to a pet, or you pressed *Record video*. The new option *Keep everything
+  the camera sees* brings back the old behaviour, for example for kittens too
+  light for the scale. Videos recorded before stay until their time is up.
+
 ## 0.1.0b5 (beta)
 
 ### Fixed

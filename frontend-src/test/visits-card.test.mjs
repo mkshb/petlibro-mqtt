@@ -132,6 +132,62 @@ test("the player shows the visit and steps within the day", async () => {
   assert.equal($$(card, ".tile").length, 12);
 });
 
+test("an administrator says which cat it was, the video plays on", async () => {
+  const window = loadCard("visits");
+  const { hass, byDay } = hassWithVisits();
+  hass.user = { is_admin: true };
+  const list = hass.wsHandler;
+  hass.wsHandler = (msg) => {
+    if (msg.type === "petlibro_mqtt/recordings/assign") {
+      const item = byDay[TODAY].find((i) => i.id === msg.recording);
+      item.assigned = true;
+      item.pets = msg.pet_id ? [{ id: msg.pet_id, name: "Leo" }] : [];
+      return null;
+    }
+    const result = list(msg);
+    result.devices[0].pets = [{ id: 7, name: "Mia" }, { id: 8, name: "Leo" }];
+    return result;
+  };
+  const card = await mount(window, "visits", {}, hass);
+  $$(card, ".tile")[0].click();
+  const video = $(card, "video");
+  let select = $(card, "select[data-assign]");
+  assert.deepEqual(texts(card, "select[data-assign] option"), ["Not assigned", "Mia", "Leo"]);
+  assert.equal(select.value, "");
+  select.value = "8";
+  select.dispatchEvent(new window.Event("change", { bubbles: true }));
+  await settle();
+  const asked = hass.ws.find((m) => m.type === "petlibro_mqtt/recordings/assign");
+  assert.equal(asked.recording, byDay[TODAY][0].id);
+  assert.equal(asked.pet_id, 8);
+  assert.equal($(card, "video"), video);
+  assert.deepEqual(texts(card, ".player .tag"), ["Leo"]);
+  select = $(card, "select[data-assign]");
+  assert.equal(select.value, "8");
+  // And back to no cat.
+  select.value = "";
+  select.dispatchEvent(new window.Event("change", { bubbles: true }));
+  await settle();
+  assert.equal(hass.ws.filter((m) => m.type === "petlibro_mqtt/recordings/assign").at(-1).pet_id, null);
+  assert.deepEqual(texts(card, ".player .tag"), ["Cat"]);
+});
+
+test("others see the cat but cannot change it", async () => {
+  const window = loadCard("visits");
+  const { hass } = hassWithVisits();
+  hass.user = { is_admin: false };
+  const list = hass.wsHandler;
+  hass.wsHandler = (msg) => {
+    const result = list(msg);
+    result.devices[0].pets = [{ id: 7, name: "Mia" }];
+    return result;
+  };
+  const card = await mount(window, "visits", {}, hass);
+  $$(card, ".tile")[1].click();
+  assert.ok(texts(card, ".player .tag").includes("Mia"));
+  assert.equal($(card, "select[data-assign]"), null);
+});
+
 test("an empty list says how to turn recording on", async () => {
   const window = loadCard("visits");
   const hass = new FakeHass();

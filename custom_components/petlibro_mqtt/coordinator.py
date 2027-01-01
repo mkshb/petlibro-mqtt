@@ -69,6 +69,7 @@ from .protocol import (
 
 if TYPE_CHECKING:
     from .kalay.stream import CameraStream
+    from .protocol.visits import VisitRecord
     from .recorder import Recorder
     from .relay import CloudRelay
 
@@ -597,6 +598,15 @@ class PetlibroCoordinator(DataUpdateCoordinator[DeviceState]):
             self.async_set_updated_data(self.data)
         for listener in list(self._message_listeners):
             listener(message)
+
+    @callback
+    def async_assign_visit(
+        self, pet_id: int | None, first: int, last: int, visit: VisitRecord | None
+    ) -> None:
+        """Give a visit to a pet or to none (see DeviceState.assign_visit)."""
+        self.data.assign_visit(pet_id, first, last, visit)
+        self._store.async_delay_save(self._stored_data, STORAGE_SAVE_DELAY)
+        self.async_update_listeners()
 
     @callback
     def _async_schedule_pause_check(self) -> None:

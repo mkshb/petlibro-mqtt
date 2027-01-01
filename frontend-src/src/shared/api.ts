@@ -19,8 +19,10 @@ export interface Recording {
   trigger?: "visit" | "manual" | "interrupted" | string | null;
   lead_in?: number | null;
   detections: string[];
-  /** The pets the device gave the visit to (PET_POTTY_EVENT). */
+  /** The pets the device gave the visit to (PET_POTTY_EVENT), or the user. */
   pets: PetRef[];
+  /** The user said which pet it was (or none). */
+  assigned?: boolean;
   /** Pets only the camera matched. */
   camera_pets?: PetRef[];
   /** Grams. */
@@ -42,6 +44,8 @@ export interface RecordingDevice {
   recording: boolean;
   keep_days: number;
   usage: number;
+  /** The pets the device knows. */
+  pets?: PetRef[];
   count: number;
 }
 

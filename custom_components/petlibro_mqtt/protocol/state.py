@@ -16,17 +16,20 @@ from .commands import STOP_PREFIX
 from .messages import Direction, Message
 from .pets import Pet
 from .visits import (
-    DEFECATION,
     LATE_WEIGHT_MS,
     MIN_UNASSIGNED_S,
     POTTY_MATCH_MS,
-    URINATION,
     PetVisits,
     UnassignedVisits,
+    VisitRecord,
     WeightLog,
+    pairs,
     potty_event,
 )
 from .water import WaterScale
+
+# Visits the user gave to a pet, remembered against late verdicts.
+KEEP_ASSIGNED = 32
 
 # Keys every payload carries. They are not device attributes.
 META_KEYS = frozenset({"cmd", "ts", "msgId", "seq", "code", "msg", "linkId"})
@@ -144,10 +147,9 @@ class DeviceState:
     _potty_starts: deque[int] = field(
         default_factory=lambda: deque(maxlen=8), repr=False, compare=False
     )
-    # The last unassigned visit (start, end ms) and the values before it, to
-    # take it back if its PET_POTTY_EVENT still comes.
-    _unassigned_undo: tuple[int, int, int | None, int | None] | None = field(
-        default=None, repr=False, compare=False
+    # Times (first, last ms) whose visits the user gave to a pet or to none.
+    _assigned: list[tuple[int, int]] = field(
+        default_factory=list, repr=False, compare=False
     )
     # Device time (ms) of each field's value, to keep newer values against
     # messages that come late. Not saved: after a restart all values may be
@@ -329,30 +331,26 @@ class DeviceState:
             return
         pet_id, start, duration = event
         self._potty_starts.append(start)
-        if (undo := self._unassigned_undo) is not None and (
-            undo[0] - POTTY_MATCH_MS <= start <= undo[1] + POTTY_MATCH_MS
-        ):
-            # The device's verdict came after all: not unassigned.
-            self._unassigned_undo = None
-            self.unassigned.count = max(0, self.unassigned.count - 1)
-            self.unassigned.last_start, self.unassigned.last_duration = undo[2:]
+        if any(first <= start <= last for first, last in self._assigned):
+            return  # the user said whose visit it was
+        # The device's verdict came after all: not unassigned.
+        self.unassigned.remove(
+            [
+                (begin, seconds)
+                for begin, seconds in self.unassigned.recent
+                if begin - POTTY_MATCH_MS
+                <= start
+                <= begin + seconds * 1000 + POTTY_MATCH_MS
+            ],
+            self.day_of,
+        )
         visits = self.visits.setdefault(pet_id, PetVisits())
         if visits.counted(start):
             return  # the same visit again
         visits.remember(start)
-        day = self.day_of(start)
-        if visits.day is None or day > visits.day:
-            visits.day, visits.count = day, 0
-            visits.urinations = visits.defecations = 0
-        if day == visits.day:
-            # A late visit of an earlier day does not change today's counts.
-            visits.count += 1
-        if visits.last_start is not None and start < visits.last_start:
+        visits.add(VisitRecord(start, duration), self.day_of(start))
+        if visits.last_start != start:
             return  # a late one: not the last visit
-        visits.last_start = start
-        visits.last_duration = duration
-        visits.last_findings = []
-        visits.last_weight = visits.last_waste = None
         self._last_visit = (pet_id, start, duration)
         self._refresh_last_visit()
 
@@ -376,13 +374,41 @@ class DeviceState:
             for potty in self._potty_starts
         ):
             return
-        visits = self.unassigned
-        self._unassigned_undo = (start, sent, visits.last_start, visits.last_duration)
-        day = self.day_of(start)
-        if visits.day != day:
-            visits.day, visits.count = day, 0
-        visits.count += 1
-        visits.last_start, visits.last_duration = start, duration
+        self.unassigned.add(start, duration, self.day_of(start))
+
+    def assign_visit(
+        self, pet_id: int | None, first: int, last: int, visit: VisitRecord | None
+    ) -> None:
+        """Give what happened from `first` to `last` (ms) to a pet, or to none.
+
+        The user's word against the device's: visits counted in that time
+        move to the pet, and a verdict that still comes is ignored. `visit`
+        counts when none was counted yet; None if there may not have been one.
+        """
+        moved = [
+            record
+            for visits in self.visits.values()
+            for record in visits.remove(first, last, self.day_of)
+        ]
+        taken = [v for v in self.unassigned.recent if first <= v[0] <= last]
+        self.unassigned.remove(taken, self.day_of)
+        if not moved:
+            if visit is not None:
+                moved = [visit]
+            elif taken:
+                moved = [VisitRecord(*taken[0])]
+        self._assigned = [w for w in self._assigned if w != (first, last)]
+        self._assigned = [*self._assigned, (first, last)][-KEEP_ASSIGNED:]
+        for record in moved:
+            day = self.day_of(record.start)
+            if pet_id is not None:
+                self.visits.setdefault(pet_id, PetVisits()).add(record, day)
+            elif record.duration >= MIN_UNASSIGNED_S:
+                self.unassigned.add(record.start, record.duration, day)
+        if self._last_visit and first <= self._last_visit[1] <= last:
+            # Its weight and findings may still come.
+            _, start, duration = self._last_visit
+            self._last_visit = (pet_id, start, duration) if pet_id else None
 
     def unassigned_today(self) -> int:
         """Visits today (local day) that the device gave to no pet."""
@@ -417,14 +443,14 @@ class DeviceState:
         before = visits.kinds()
         visits.last_findings = self._weights.findings(start, duration)
         after = visits.kinds()
+        for record in visits.records:
+            if record.start == start:
+                record.weight = visits.last_weight
+                record.waste = visits.last_waste
+                record.findings = list(visits.last_findings)
         # The counts of the day follow late findings of this visit.
-        for kind, change in [(k, -1) for k in before - after] + [
-            (k, 1) for k in after - before
-        ]:
-            if kind == URINATION:
-                visits.urinations = max(0, visits.urinations + change)
-            elif kind == DEFECATION:
-                visits.defecations = max(0, visits.defecations + change)
+        visits.count_kinds(before - after, -1)
+        visits.count_kinds(after - before, 1)
 
     def waste_between(self, start_ms: int, end_ms: int) -> float | None:
         """Grams left in the drum by a visit (tare after minus before)."""
@@ -608,6 +634,7 @@ class DeviceState:
             "pets": None if self.pets is None else [pet.as_dict() for pet in self.pets],
             "visits": {str(pet): v.as_dict() for pet, v in self.visits.items()},
             "unassigned": self.unassigned.as_dict(),
+            "assigned": [list(window) for window in self._assigned],
             "water": self.water.as_dict(),
         }
 
@@ -640,6 +667,7 @@ class DeviceState:
                 if str(key).isdigit() and (restored := PetVisits.from_dict(value)):
                     state.visits[int(key)] = restored
         state.unassigned = UnassignedVisits.from_dict(data.get("unassigned"))
+        state._assigned = pairs(data.get("assigned"))
         state.water = WaterScale.from_dict(data.get("water"))
         if state.activity is Activity.PAUSED:
             # Paused before the restart: no grace period, show it right away.

@@ -42,6 +42,7 @@ def async_setup_recordings_api(hass: HomeAssistant) -> None:
     hass.data[_REGISTERED] = True
     websocket_api.async_register_command(hass, ws_list)
     websocket_api.async_register_command(hass, ws_delete)
+    websocket_api.async_register_command(hass, ws_assign)
     if hass.http is not None:
         hass.http.register_view(RecordingFileView())
 
@@ -116,6 +117,7 @@ def clip_json(
         "lead_in": meta.get("lead_in"),
         "detections": meta.get("detections") or [],
         "pets": meta.get("pets") or [],
+        "assigned": bool(meta.get("assigned")),
         "camera_pets": meta.get("camera_pets") or [],
         "weight": meta.get("weight"),
         "waste": meta.get("waste"),
@@ -170,7 +172,7 @@ def _days(coordinator: Any) -> tuple[dict[str, int], int]:
         # A day (YYYY-MM-DD), or "latest": the newest day with recordings.
         # Without it: all days.
         vol.Optional("day"): vol.Any("latest", vol.Match(DAY_RE)),
-        # Only recordings the device gave to this pet.
+        # Only recordings of this pet (the device's verdict or the user's).
         vol.Optional("pet_id"): int,
         vol.Optional("limit", default=500): vol.All(int, vol.Range(min=1, max=5000)),
     }
@@ -202,6 +204,10 @@ async def ws_list(
                 "keep_days": recorder.keep_days,
                 "usage": usage,
                 "count": sum(per_day.values()),
+                "pets": [
+                    {"id": pet.id, "name": pet.name}
+                    for pet in coordinator.data.pets or ()
+                ],
             }
         )
     day: str | None = msg.get("day")
@@ -258,6 +264,42 @@ async def ws_delete(
         connection.send_error(msg["id"], "not_found", "No such recording")
         return
     await coordinator.recorder.async_refresh_last_clip()
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/recordings/assign",
+        vol.Required("recording"): str,
+        # The pet's ID; None: no pet.
+        vol.Required("pet_id"): vol.Any(None, int),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_assign(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict
+) -> None:
+    """Say which pet a recording shows (admins only)."""
+    parts = msg["recording"].split("/")
+    coordinator = recorders(hass).get(parts[0]) if len(parts) == 3 else None
+    if coordinator is None:
+        connection.send_error(msg["id"], "not_found", "No such recording")
+        return
+    pet_id = msg["pet_id"]
+    if pet_id is not None and all(
+        pet.id != pet_id for pet in coordinator.data.pets or ()
+    ):
+        connection.send_error(msg["id"], "unknown_pet", "The device has no such pet")
+        return
+    try:
+        found = await coordinator.recorder.async_assign(parts[1], parts[2], pet_id)
+    except OSError as err:
+        connection.send_error(msg["id"], "write_failed", str(err))
+        return
+    if not found:
+        connection.send_error(msg["id"], "not_found", "No such recording")
+        return
     connection.send_result(msg["id"])
 
 

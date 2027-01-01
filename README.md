@@ -134,7 +134,7 @@ Settings → Devices & services → PETLIBRO MQTT → the device → *Configure*
 | Relay to the PETLIBRO cloud | Keeps the app working. Needs the device login. Off: the app shows the device as offline. |
 | Device user name / password | The device's MQTT login (filled in by the capture). |
 | Device address (camera) | The device's IP address, for the camera. Without it a repair notice asks for it. |
-| Recording visits | On/off, folder, how many days to keep, size limit (see [Recording visits](#recording-visits)). |
+| Recording visits | On/off, only visits or everything the camera sees, folder, how many days to keep, size limit (see [Recording visits](#recording-visits)). |
 | Advanced | Cloud host and certificate key pins; leave empty. |
 
 ## With or without the cloud
@@ -161,13 +161,19 @@ records a video of every visit, straight from the camera on your network:
 - A video starts when a cat is inside and ends ten seconds after it left.
   When something comes near the device first, the camera starts early, so
   the video includes up to ten seconds before the cat stepped in.
+- **Only visits are kept**: the cat was on the scale for at least 3 seconds,
+  or the device gave the visit to a pet. The camera also sees cats that walk
+  past or look in; those videos are dropped when they end. *Keep everything
+  the camera sees* keeps them too, for example for kittens too light for the
+  scale (below about 0.5 kg).
 - Per visit: an MP4 (the camera's own H.264, not re-encoded, about 10 MB a
   minute), a thumbnail, a picture of the drum after the cat left (and one
   before it, when there was enough lead-in), a portrait of the cat (cut out
   where the device's AI saw it) and a small JSON file (start,
   duration, cat, weight, detections such as urine or soft stool, and the
-  grams left). The cat is the one the device gave the visit to; a cat only
-  the camera matched is kept apart (`camera_pets`).
+  grams left). The cat is the one the device gave the visit to, or the one
+  you chose in the visits card; a cat only the camera matched is kept apart
+  (`camera_pets`).
 - **Folder**: empty means `petlibro` in Home Assistant's media folder
   (`/media/petlibro` on Home Assistant OS). For a NAS, add it under
   Settings → System → Storage → *Add network storage* (it is mounted below
@@ -292,6 +298,14 @@ pictures of the drum before and after; newer/older, download, and delete
 (administrators only). A visit the device gave to no cat shows the cat the
 camera matched as a guess, e.g. *Mia?* (in italics, not in the cat filter).
 
+**Who was it?** Administrators can choose the cat below the video, for a
+visit the device gave to no cat or to the wrong one. The visit then counts
+for that cat in its sensors (today's counts only for a visit of today) and no
+longer as unassigned; *Not assigned* takes it back. Your choice stays, also
+if the device's verdict comes later. It is kept in Home Assistant: the
+PETLIBRO app does not learn about it, and what you assign in the app does not
+reach Home Assistant (nothing about it comes over MQTT).
+
 ```yaml
 type: custom:petlibro-mqtt-visits-card
 device_id: <device ID>   # optional: only this device
@@ -355,7 +369,8 @@ Visits the device gives to no pet (the app shows them as *Pet activity*)
 do not count for any cat. The Luma's *Unassigned visits today* counts them:
 a cat on the scale for at least 5 seconds while the Luma was idle, with no
 verdict from the device. If the camera matched a cat in such a visit, the
-visits card shows it as a guess, e.g. *Mia?*.
+visits card shows it as a guess, e.g. *Mia?*, and you can choose the cat
+there.
 
 ## Automation examples
 

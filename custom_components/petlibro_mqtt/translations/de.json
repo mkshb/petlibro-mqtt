@@ -535,12 +535,14 @@
             "description": "Nimmt von jedem Besuch ein Video auf, direkt von der Kamera in deinem Netz (ohne Cloud). Die Videos liegen im Ordner unten und erscheinen im Medienbrowser und in der Besuche-Card.",
             "data": {
               "record_visits": "Besuche aufnehmen",
+              "record_all": "Alles behalten, was die Kamera sieht",
               "folder": "Ordner",
               "keep_days": "Aufbewahren",
               "max_gb": "Höchstens"
             },
             "data_description": {
               "record_visits": "Ein Video beginnt, wenn eine Katze drin ist, und endet kurz nachdem sie gegangen ist. Kommt etwas in die Nähe des Geräts, startet die Kamera früher, damit die Sekunden davor mit drauf sind.",
+              "record_all": "Aus: Ein Video bleibt nur, wenn die Katze mindestens 3 Sekunden auf der Waage war oder das Gerät den Besuch einem Haustier zugeordnet hat. An: auch Katzen, die nur vorbeilaufen oder hineinschauen; nützlich für Kitten, die für die Waage zu leicht sind (unter etwa 0,5 kg).",
               "folder": "Leer: {default_folder}. Muss ein Medienordner oder ein erlaubter Ordner von Home Assistant sein; für ein NAS unter Einstellungen → System → Speicher einen Netzwerkspeicher hinzufügen.",
               "keep_days": "Ältere Videos werden jede Nacht gelöscht.",
               "max_gb": "Über dieser Größe werden die ältesten Videos gelöscht. 0: keine Grenze."

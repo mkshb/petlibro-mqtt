@@ -274,7 +274,11 @@ arrives up to 60 s after the event still counts. The camera's matches
 (`petId` in `AI_DETECTION_EVENTS`) are not a verdict: a recording keeps them
 apart as `camera_pets`. A cat on the scale for 5 s or more while the device
 is idle, without `PET_POTTY_EVENT`, is an unassigned visit (Luma sensor
-*Unassigned visits today*); an event that still comes takes it back. Kept in
+*Unassigned visits today*); an event that still comes takes it back. The
+user can give a visit to a pet in the visits card (`recordings/assign`): the
+clip's JSON keeps the answer (`assigned`, the device's verdict apart as
+`device_pets`), and `DeviceState.assign_visit` moves what was counted in the
+clip's time; a verdict that comes later for that time is ignored. Kept in
 the device entry's saved state; "today" is Home Assistant's local day and starts again at
 midnight.
 

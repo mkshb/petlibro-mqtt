@@ -535,12 +535,14 @@
             "description": "Records a video of every visit, from the camera on your network (no cloud). Videos are kept in the folder below and show up in the media browser and the visits card.",
             "data": {
               "record_visits": "Record visits",
+              "record_all": "Keep everything the camera sees",
               "folder": "Folder",
               "keep_days": "Keep for",
               "max_gb": "At most"
             },
             "data_description": {
               "record_visits": "A video starts when a cat is inside and ends shortly after it left. When something comes near the device, the camera starts early, so the video includes the seconds before.",
+              "record_all": "Off: a video is kept only if the cat was on the scale for at least 3 seconds or the device gave the visit to a pet. On: also cats that only walk past or look in; useful for kittens too light for the scale (below about 0.5 kg).",
               "folder": "Empty: {default_folder}. Must be a media folder or an allowed folder of Home Assistant; for a NAS, add network storage under Settings → System → Storage.",
               "keep_days": "Older videos are deleted every night.",
               "max_gb": "The oldest videos are deleted above this size. 0: no limit."

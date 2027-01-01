@@ -17,6 +17,7 @@ by time:
 from __future__ import annotations
 
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, field
 import math
 from statistics import median
@@ -65,6 +66,45 @@ def kind_of(detection: str) -> str | None:
 
 
 @dataclass(slots=True)
+class VisitRecord:
+    """One visit, kept so it can move to another pet later."""
+
+    start: int  # ms since epoch
+    duration: int  # seconds
+    weight: float | None = None  # grams
+    findings: list[str] = field(default_factory=list)
+    waste: float | None = None  # grams
+
+    def kinds(self) -> set[str]:
+        """Urination and/or defecation in this visit."""
+        return {kind for f in self.findings if (kind := kind_of(f))}
+
+    def as_dict(self) -> dict[str, Any]:
+        """Serialize for storage."""
+        return {
+            "start": self.start,
+            "duration": self.duration,
+            "weight": self.weight,
+            "findings": list(self.findings),
+            "waste": self.waste,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Any) -> VisitRecord | None:
+        """Restore from storage; None if it is not usable."""
+        if not isinstance(data, dict) or not _int(start := data.get("start")):
+            return None
+        duration, weight, waste = (data.get(k) for k in ("duration", "weight", "waste"))
+        return cls(
+            start,
+            duration if _int(duration) else 0,
+            float(weight) if _number(weight) else None,
+            [f for f in _items(data.get("findings")) if isinstance(f, str)],
+            float(waste) if _number(waste) else None,
+        )
+
+
+@dataclass(slots=True)
 class PetVisits:
     """What is known about one pet's visits to one device."""
 
@@ -83,6 +123,54 @@ class PetVisits:
     # counted once, also when it comes again or late (after a reconnect the
     # device sends what it queued after newer messages).
     recent: list[int] = field(default_factory=list)
+    # The last visits by start, newest last: what is left when one of them is
+    # given to another pet.
+    records: list[VisitRecord] = field(default_factory=list, compare=False)
+
+    def add(self, record: VisitRecord, day: str) -> None:
+        """Count a visit of the local day `day`."""
+        if self.day is None or day > self.day:
+            self.day, self.count = day, 0
+            self.urinations = self.defecations = 0
+        if day == self.day:
+            # A late visit of an earlier day does not change today's counts.
+            self.count += 1
+            self.count_kinds(record.kinds(), 1)
+        self.records.append(record)
+        self.records.sort(key=lambda r: r.start)
+        del self.records[:-RECENT_VISITS]
+        if self.last_start is None or record.start >= self.last_start:
+            self._set_last(record)
+
+    def remove(
+        self, first: int, last: int, day_of: Callable[[int], str]
+    ) -> list[VisitRecord]:
+        """Take back the visits that started from `first` to `last` (ms)."""
+        taken = [r for r in self.records if first <= r.start <= last]
+        if not taken:
+            return []
+        self.records = [r for r in self.records if r not in taken]
+        for record in taken:
+            if day_of(record.start) == self.day:
+                self.count = max(0, self.count - 1)
+                self.count_kinds(record.kinds(), -1)
+        if self.last_start is not None and first <= self.last_start <= last:
+            self._set_last(self.records[-1] if self.records else None)
+        return taken
+
+    def count_kinds(self, kinds: set[str], change: int) -> None:
+        """Add `change` to the day's counts of these kinds."""
+        if URINATION in kinds:
+            self.urinations = max(0, self.urinations + change)
+        if DEFECATION in kinds:
+            self.defecations = max(0, self.defecations + change)
+
+    def _set_last(self, record: VisitRecord | None) -> None:
+        self.last_start = record.start if record else None
+        self.last_duration = record.duration if record else None
+        self.last_weight = record.weight if record else None
+        self.last_findings = list(record.findings) if record else []
+        self.last_waste = record.waste if record else None
 
     def counted(self, start: int) -> bool:
         """True if the visit starting at `start` was counted already."""
@@ -106,6 +194,7 @@ class PetVisits:
             "urinations": self.urinations,
             "defecations": self.defecations,
             "recent": list(self.recent),
+            "records": [record.as_dict() for record in self.records],
         }
 
     @classmethod
@@ -135,6 +224,19 @@ class PetVisits:
         elif visits.last_start is not None:
             # Saved before "recent" existed: at least the last visit.
             visits.recent = [visits.last_start]
+        if isinstance(records := data.get("records"), list):
+            visits.records = [r for r in map(VisitRecord.from_dict, records) if r]
+        elif visits.last_start is not None:
+            # Saved before "records" existed: at least the last visit.
+            visits.records = [
+                VisitRecord(
+                    visits.last_start,
+                    visits.last_duration or 0,
+                    visits.last_weight,
+                    list(visits.last_findings),
+                    visits.last_waste,
+                )
+            ]
         return visits
 
     def kinds(self) -> set[str]:
@@ -155,6 +257,31 @@ class UnassignedVisits:
     last_duration: int | None = None  # seconds
     day: str | None = None  # local day of the count, YYYY-MM-DD
     count: int = 0
+    # Start (ms) and duration (s) of the last ones, newest last: a verdict
+    # that comes late, or the user, can still give them to a pet.
+    recent: list[tuple[int, int]] = field(default_factory=list, compare=False)
+
+    def add(self, start: int, duration: int, day: str) -> None:
+        """Count a visit of the local day `day`."""
+        if self.day is None or day > self.day:
+            self.day, self.count = day, 0
+        if day == self.day:
+            self.count += 1
+        self.recent = sorted([*self.recent, (start, duration)])[-RECENT_VISITS:]
+        self.last_start, self.last_duration = self.recent[-1]
+
+    def remove(
+        self, taken: list[tuple[int, int]], day_of: Callable[[int], str]
+    ) -> None:
+        """Take back these visits (items of `recent`)."""
+        for visit in taken:
+            self.recent.remove(visit)
+            if day_of(visit[0]) == self.day:
+                self.count = max(0, self.count - 1)
+        if taken:
+            self.last_start, self.last_duration = (
+                self.recent[-1] if self.recent else (None, None)
+            )
 
     def as_dict(self) -> dict[str, Any]:
         """Serialize for storage."""
@@ -163,6 +290,7 @@ class UnassignedVisits:
             "last_duration": self.last_duration,
             "day": self.day,
             "count": self.count,
+            "recent": [list(visit) for visit in self.recent],
         }
 
     @classmethod
@@ -176,7 +304,20 @@ class UnassignedVisits:
                 setattr(visits, name, data[name])
         if isinstance(day := data.get("day"), str):
             visits.day = day
+        if isinstance(recent := data.get("recent"), list):
+            visits.recent = pairs(recent)
+        elif visits.last_start is not None:
+            visits.recent = [(visits.last_start, visits.last_duration or 0)]
         return visits
+
+
+def pairs(value: Any) -> list[tuple[int, int]]:
+    """Pairs of numbers from storage, without anything else."""
+    return [
+        (item[0], item[1])
+        for item in _items(value)
+        if isinstance(item, list) and len(item) == 2 and all(map(_int, item))
+    ]
 
 
 def _int(value: Any) -> TypeIs[int]:

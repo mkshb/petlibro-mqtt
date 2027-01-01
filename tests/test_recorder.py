@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import date
+from datetime import date, datetime
 from fractions import Fraction
 import json
 import os
@@ -35,6 +35,7 @@ from custom_components.petlibro_mqtt import recorder as recorder_module
 from custom_components.petlibro_mqtt.const import (
     CONF_CAMERA_HOST,
     CONF_MODEL,
+    CONF_RECORD_ALL,
     CONF_RECORD_VISITS,
     CONF_RECORDING,
     CONF_RECORDING_FOLDER,
@@ -43,6 +44,7 @@ from custom_components.petlibro_mqtt.const import (
 )
 from custom_components.petlibro_mqtt.kalay.assembler import VideoFrame
 from custom_components.petlibro_mqtt.kalay.mpegts import MpegTsMuxer
+from custom_components.petlibro_mqtt.protocol.pets import Pet
 from custom_components.petlibro_mqtt.recordings import ClipStore
 from tests.replay import MODEL, SERIAL, device_messages
 
@@ -146,10 +148,18 @@ def fake_stream():
 
 
 async def _setup(
-    hass: HomeAssistant, folder: Path, record: bool = True, host: bool = True
+    hass: HomeAssistant,
+    folder: Path,
+    record: bool = True,
+    host: bool = True,
+    record_all: bool = False,
 ) -> MockConfigEntry:
     options: dict = {
-        CONF_RECORDING: {CONF_RECORD_VISITS: record, CONF_RECORDING_FOLDER: str(folder)}
+        CONF_RECORDING: {
+            CONF_RECORD_VISITS: record,
+            CONF_RECORD_ALL: record_all,
+            CONF_RECORDING_FOLDER: str(folder),
+        }
     }
     if host:
         options[CONF_CAMERA_HOST] = "192.0.2.10"
@@ -262,6 +272,7 @@ async def test_visit_with_lead_in(
     await hass.async_block_till_done()
 
     # The cat leaves; the clip ends TAIL seconds later.
+    clock.now += 3
     _push(hass, weightPottyPetState=False, petCloseState=False)
     await hass.async_block_till_done()
     stream.play(2)
@@ -323,7 +334,7 @@ async def test_camera_ai_starts_a_visit(
     hass: HomeAssistant, mqtt_mock: MqttMockHAClient, tmp_path: Path, clock: Clock
 ) -> None:
     """A light cat below the scale's threshold: the AI's presence counts."""
-    entry = await _setup(hass, tmp_path)
+    entry = await _setup(hass, tmp_path, record_all=True)
     stream = FakeStream.instances[0]
     _push(hass, petCloseState=True)
     await hass.async_block_till_done()
@@ -970,3 +981,162 @@ def test_folder_size_is_cached_until_something_changes(tmp_path: Path) -> None:
     assert store.usage() == size + 500
     store.delete("2026-12-15", "090000")
     assert store.usage() == size
+
+
+async def _ai_visit(hass, entry, clock: Clock, scale: float, button=False) -> list:
+    """A cat the AI sees for 8 s, `scale` seconds of them on the scale."""
+    recorder = entry.runtime_data.recorder
+    stream = FakeStream.instances[-1]
+    _push(hass, aiPetState=True, weightPottyPetState=False)
+    await hass.async_block_till_done()
+    assert hass.states.get(RECORDING).state == STATE_ON
+    stream.play(4)
+    if button:
+        recorder.async_record_clip(1)
+    if scale:
+        now = int(dt_util.utcnow().timestamp() * 1000)
+        _push(hass, weightPottyPetState=True, ts=now)
+        await hass.async_block_till_done()
+        _push(hass, weightPottyPetState=False, ts=now + int(scale * 1000))
+    clock.now += 8
+    _push(hass, aiPetState=False)
+    await hass.async_block_till_done()
+    clock.now += recorder_module.TAIL + 1
+    await _tick(hass, entry)
+    return await hass.async_add_executor_job(recorder.store.clips)
+
+
+@pytest.mark.parametrize(
+    ("scale", "button", "record_all", "kept"),
+    [
+        (0, False, False, False),
+        (2.9, False, False, False),
+        (3, False, False, True),
+        (0, True, False, True),
+        (0, False, True, True),
+    ],
+)
+async def test_only_visits_are_kept(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    tmp_path: Path,
+    clock: Clock,
+    scale: float,
+    button: bool,
+    record_all: bool,
+    kept: bool,
+) -> None:
+    """A cat the camera saw walking past is no visit."""
+    entry = await _setup(hass, tmp_path, record_all=record_all)
+    clips = await _ai_visit(hass, entry, clock, scale, button)
+    assert len(clips) == kept
+    if kept:
+        assert clips[0].meta["scale_seconds"] == scale
+    else:
+        # Nothing is left behind, not even the day's folder.
+        assert list((tmp_path / "luma-beef").iterdir()) == []
+        assert hass.states.get(LAST).state == STATE_UNKNOWN
+
+
+async def test_devices_verdict_keeps_a_clip(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, tmp_path: Path, clock: Clock
+) -> None:
+    entry = await _setup(hass, tmp_path)
+    _push(hass, aiPetState=True)
+    await hass.async_block_till_done()
+    FakeStream.instances[0].play(4)
+    _potty_event(hass, "v1", 7, int(dt_util.utcnow().timestamp() * 1000))
+    _push(hass, aiPetState=False)
+    await hass.async_block_till_done()
+    clock.now += recorder_module.TAIL + 1
+    await _tick(hass, entry)
+    clips = await hass.async_add_executor_job(entry.runtime_data.recorder.store.clips)
+    assert [p["id"] for p in clips[0].meta["pets"]] == [7]
+
+
+def _potty_event(hass: HomeAssistant, msg_id: str, pet_id: int, start: int) -> None:
+    payload = {
+        "cmd": "PET_POTTY_EVENT",
+        "msgId": msg_id,
+        "startTime": start,
+        "duration": 9,
+        "petId": pet_id,
+    }
+    async_fire_mqtt_message(hass, EVENT_POST, json.dumps(payload))
+
+
+async def test_assign_a_recording(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    tmp_path: Path,
+    clock: Clock,
+    hass_ws_client,
+    hass_read_only_access_token: str,
+) -> None:
+    await async_setup_component(hass, "http", {})
+    entry = await _setup(hass, tmp_path)
+    data = entry.runtime_data.data
+    data.pets = (Pet(7, "Mia"), Pet(8, "Leo"))
+    clips = await _ai_visit(hass, entry, clock, 9)
+    key = f"{entry.entry_id}/{clips[0].key}"
+    ws = await hass_ws_client(hass)
+    ids = iter(range(1, 100))
+
+    async def ask(client=ws, **fields) -> dict:
+        await client.send_json({"id": next(ids), **fields})
+        response = await client.receive_json()
+        await hass.async_block_till_done(wait_background_tasks=True)
+        return response
+
+    assign = f"{DOMAIN}/recordings/assign"
+    assert (await ask(type=assign, recording=key, pet_id=7))["success"]
+    assert data.visits_today(7) == 1
+    assert data.visits[7].last_duration == 9
+    assert hass.states.get(LAST).attributes["pets"] == ["Mia"]
+    result = (await ask(type=f"{DOMAIN}/recordings", pet_id=7))["result"]
+    (item,) = result["recordings"]
+    assert item["assigned"] and item["pets"] == [{"id": 7, "name": "Mia"}]
+    assert result["devices"][0]["pets"] == [
+        {"id": 7, "name": "Mia"},
+        {"id": 8, "name": "Leo"},
+    ]
+
+    # The device's verdict comes late: the user's stays, for both.
+    _potty_event(hass, "v2", 8, int(clips[0].start.timestamp() * 1000))
+    await hass.async_block_till_done(wait_background_tasks=True)
+    (clip,) = await hass.async_add_executor_job(entry.runtime_data.recorder.store.clips)
+    assert [p["id"] for p in clip.meta["pets"]] == [7]
+    assert [p["id"] for p in clip.meta["device_pets"]] == [8]
+    assert data.visits_today(7) == 1 and data.visits_today(8) == 0
+
+    # Corrected, then taken back.
+    assert (await ask(type=assign, recording=key, pet_id=8))["success"]
+    assert data.visits_today(7) == 0 and data.visits_today(8) == 1
+    assert (await ask(type=assign, recording=key, pet_id=None))["success"]
+    assert data.visits_today(8) == 0 and data.unassigned_today() == 1
+
+    for fields, code in (
+        ({"recording": key, "pet_id": 99}, "unknown_pet"),
+        (
+            {"recording": f"{entry.entry_id}/2026-01-01/000000", "pet_id": 7},
+            "not_found",
+        ),
+        ({"recording": f"{entry.entry_id}/../000000", "pet_id": 7}, "not_found"),
+        ({"recording": "nope/2026-01-01/000000", "pet_id": 7}, "not_found"),
+    ):
+        response = await ask(type=assign, **fields)
+        assert response["error"]["code"] == code
+    reader = await hass_ws_client(hass, hass_read_only_access_token)
+    response = await ask(reader, type=assign, recording=key, pet_id=7)
+    assert response["error"]["code"] == "unauthorized"
+
+
+async def test_assign_a_recording_made_before_this_version(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, tmp_path: Path
+) -> None:
+    _make_clip(tmp_path, "2026-12-15", "080000", 10)
+    entry = await _setup(hass, tmp_path, record=False)
+    coordinator = entry.runtime_data
+    assert await coordinator.recorder.async_assign("2026-12-15", "080000", 7)
+    start = int(datetime.fromisoformat("2026-12-15T08:00:00+01:00").timestamp() * 1000)
+    assert coordinator.data.visits[7].last_start == start

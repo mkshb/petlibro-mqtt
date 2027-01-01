@@ -61,6 +61,7 @@ ENTRY_TYPE_PETS: Final = "pets"
 # Options: recording visits (section "recording").
 CONF_RECORDING: Final = "recording"
 CONF_RECORD_VISITS: Final = "record_visits"
+CONF_RECORD_ALL: Final = "record_all"
 CONF_RECORDING_FOLDER: Final = "folder"
 CONF_RECORDING_KEEP_DAYS: Final = "keep_days"
 CONF_RECORDING_MAX_GB: Final = "max_gb"

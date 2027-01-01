@@ -122,6 +122,7 @@ def _recording(coordinator: Any) -> dict[str, Any] | None:
         return None
     return {
         "enabled": recorder.enabled,
+        "record_all": recorder.record_all,
         "keep_days": recorder.keep_days,
         "max_bytes": recorder.max_bytes,
         "armed": recorder.armed,

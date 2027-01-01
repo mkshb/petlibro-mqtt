@@ -20,6 +20,7 @@ from custom_components.petlibro_mqtt.const import (
     CONF_DEVICE_PASSWORD,
     CONF_DEVICE_USERNAME,
     CONF_MODEL,
+    CONF_RECORD_ALL,
     CONF_RECORD_VISITS,
     CONF_RECORDING,
     CONF_RECORDING_FOLDER,
@@ -225,6 +226,7 @@ async def test_options_relay_off_without_credentials(
 
 RECORDING_DEFAULTS = {
     CONF_RECORD_VISITS: False,
+    CONF_RECORD_ALL: False,
     CONF_RECORDING_KEEP_DAYS: 30,
     CONF_RECORDING_MAX_GB: 0,
 }
@@ -240,6 +242,7 @@ async def test_options_recording(
     recording = {
         CONF_RECORD_VISITS: True,
         CONF_RECORDING_FOLDER: "/etc/petlibro",
+        CONF_RECORD_ALL: True,
         CONF_RECORDING_KEEP_DAYS: 7,
         CONF_RECORDING_MAX_GB: 2.5,
     }

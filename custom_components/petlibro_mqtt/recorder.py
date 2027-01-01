@@ -9,6 +9,11 @@ camera session, so the video starts up to LEAD_IN seconds before the cat
 stepped in. Without it the first seconds are missing (a session needs 2 to
 9 s). A button records a clip of a fixed length, also with recording off.
 
+The camera also sees cats that only walk past or look in (in six days of use:
+272 of 305 clips without anything on the scale). So a clip is kept only if
+the scale held a cat for MIN_ON_SCALE seconds, the device gave the visit to a
+pet, or someone pressed the button; the option "record_all" keeps them all.
+
 Per clip: an MP4 (the camera's H.264, not re-encoded), a JPEG thumbnail and a
 JSON file with start, duration, detections and weight (see recordings.py).
 """
@@ -39,6 +44,7 @@ from homeassistant.util import dt as dt_util, slugify
 
 from .const import (
     CONF_MODEL,
+    CONF_RECORD_ALL,
     CONF_RECORD_VISITS,
     CONF_RECORDING,
     CONF_RECORDING_FOLDER,
@@ -57,7 +63,7 @@ from .media import (
     remux_to_mp4,
 )
 from .protocol import Message
-from .protocol.visits import scale_samples
+from .protocol.visits import MIN_WEIGHT_G, VisitRecord, scale_samples
 from .recordings import Clip, ClipStore, default_root, write_meta
 
 if TYPE_CHECKING:
@@ -66,7 +72,8 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 # Luma fields: cat on the scale or seen by the AI, something near the device.
-INSIDE_FIELDS = ("weightPottyPetState", "aiPetState")
+SCALE_FIELD = "weightPottyPetState"
+INSIDE_FIELDS = (SCALE_FIELD, "aiPetState")
 NEARBY_FIELD = "petCloseState"
 
 LEAD_IN = 10.0  # seconds of video kept before a visit starts
@@ -74,6 +81,9 @@ TAIL = 10.0  # seconds recorded after the cat left
 ARM_TIMEOUT = 30.0  # the camera session ends when nobody is near this long
 MAX_CLIP = 600.0  # a clip ends after this long in any case
 MIN_CLIP = 2.0  # shorter clips are dropped
+# A cat on the scale this long without a break makes a clip a visit; a paw or
+# the drum returning after a clean is shorter.
+MIN_ON_SCALE = 3.0
 MANUAL_CLIP = 30.0  # length of a clip from the button
 THUMBNAIL_AFTER = 3.0  # the thumbnail is a key frame this long after the start
 # A picture of the drum before the visit needs at least this much lead-in;
@@ -207,6 +217,42 @@ class _Recording:
     # When the visit itself started and ended (ms), for the waste.
     visit_start: int | None = None
     visit_end: int | None = None
+    # Kept in any case: the button was pressed.
+    keep: bool = False
+    # Cat on the scale: since when (device time in ms if known, monotonic),
+    # first contact (ms), seconds in all and the longest without a break.
+    on_scale: tuple[int | None, float] | None = None
+    scale_start: int | None = None
+    scale_total: float = 0.0
+    scale_longest: float = 0.0
+
+    def set_on_scale(self, present: bool, sent: int | None) -> None:
+        """Note that a cat stepped on or off the scale."""
+        now = _monotonic()
+        if present:
+            if self.on_scale is None or self.on_scale[0] is None:
+                since = self.on_scale[1] if self.on_scale else now
+                self.on_scale = (sent, since)
+            if self.scale_start is None:
+                self.scale_start = sent if sent is not None else _now_ms()
+            return
+        if self.on_scale is None:
+            return
+        began, since = self.on_scale
+        self.on_scale = None
+        # The device's times if it sent them: messages can arrive in a bunch.
+        seconds = (
+            (sent - began) / 1000
+            if sent is not None and began is not None
+            else now - since
+        )
+        self.scale_total += max(0.0, seconds)
+        self.scale_longest = max(self.scale_longest, seconds)
+
+    @property
+    def is_visit(self) -> bool:
+        """A cat was in there, not just in front of the camera."""
+        return bool(self.keep or self.pet_ids or self.scale_longest >= MIN_ON_SCALE)
 
 
 @dataclass
@@ -230,6 +276,7 @@ class Recorder:
             CONF_RECORDING, {}
         )
         self.enabled = bool(options.get(CONF_RECORD_VISITS))
+        self.record_all = bool(options.get(CONF_RECORD_ALL))
         folder = options.get(CONF_RECORDING_FOLDER)
         self.root = Path(folder) if folder else default_root(hass)
         self.keep_days = int(options.get(CONF_RECORDING_KEEP_DAYS, DEFAULT_KEEP_DAYS))
@@ -452,6 +499,8 @@ class Recorder:
         self._manual_until = _monotonic() + seconds
         if self.recording is None:
             self._begin("manual")
+        if self.recording is not None:
+            self.recording.keep = True
         return True
 
     # Presence
@@ -590,6 +639,8 @@ class Recorder:
             ),
             visit_start=_now_ms() if trigger == "visit" else None,
         )
+        if self.coordinator.data.attributes.get(SCALE_FIELD) is True:
+            recording.set_on_scale(True, None)
         self.recording = recording
         if lead_in >= BEFORE_MIN_LEAD_IN:
             recording.before = self._gops[0][0].data
@@ -644,6 +695,7 @@ class Recorder:
     def _end(self) -> None:
         recording = self.recording
         assert recording is not None
+        recording.set_on_scale(False, None)
         if recording.visit_start is not None:
             # The visit ended when the drum went quiet, TAIL seconds ago.
             quiet = self._quiet_for(_monotonic())
@@ -678,6 +730,16 @@ class Recorder:
             return
         self._async_set_issue(ISSUE_WRITE_FAILED, False)
         assert writer.day is not None and writer.stem is not None
+        if not (self.record_all or recording.is_visit):
+            _LOGGER.debug(
+                "%s: no visit (%.1f s on the scale), video dropped",
+                self.coordinator.display_name,
+                recording.scale_longest,
+            )
+            await self.hass.async_add_executor_job(
+                self.store.drop_part, writer.day, writer.stem
+            )
+            return
         end = dt_util.now()
         start = recording.start
         if not recording.lead_in and writer.first_frame_at is not None:
@@ -702,6 +764,8 @@ class Recorder:
             ],
             "weight": _grams(recording),
             "waste": self._waste(recording.visit_start, recording.visit_end),
+            "scale_seconds": round(recording.scale_total, 1),
+            **_visit_times(recording),
         }
         try:
             clip = await self.hass.async_add_executor_job(
@@ -763,11 +827,35 @@ class Recorder:
         except (OSError, ValueError) as err:
             _LOGGER.debug("Cannot update %s: %s", clip.key, err)
             return
+        self._clip_updated(updated)
+
+    def _clip_updated(self, clip: Clip) -> None:
+        """Use the clip's new data where it is kept."""
         if self.last_clip is not None and self.last_clip.key == clip.key:
-            self.last_clip = updated
+            self.last_clip = clip
         if self._last_finished and self._last_finished.clip.key == clip.key:
-            self._last_finished.clip = updated
+            self._last_finished.clip = clip
         self._notify()
+
+    async def async_assign(self, day: str, stem: str, pet_id: int | None) -> bool:
+        """Note which pet a clip shows (None: none), as the user says.
+
+        The visit then counts for that pet and no longer for another one.
+        False if there is no such clip.
+        """
+        pets = (
+            [] if pet_id is None else [{"id": pet_id, "name": self._pet_name(pet_id)}]
+        )
+        async with self._meta_lock:
+            clip = await self.hass.async_add_executor_job(
+                _assign_meta, self.store, day, stem, pets
+            )
+        if clip is None or (start := clip.start) is None:
+            return False
+        first, last, visit = _visit_of(clip, start)
+        self.coordinator.async_assign_visit(pet_id, first, last, visit)
+        self._clip_updated(clip)
+        return True
 
     @staticmethod
     def _take_portrait(recording: _Recording, result: dict[str, Any]) -> None:
@@ -811,6 +899,17 @@ class Recorder:
     def _on_message(self, message: Message) -> None:
         recording = self.recording
         payload = message.payload
+        if (
+            recording is not None
+            and message.cmd == "ATTR_PUSH_EVENT"
+            and SCALE_FIELD in payload
+        ):
+            # The value the state kept: an older one may come late.
+            sent = payload.get("ts")
+            recording.set_on_scale(
+                self.coordinator.data.attributes.get(SCALE_FIELD) is True,
+                sent if _pet_id(sent) else None,
+            )
         if message.cmd == "PET_POTTY_EVENT":
             # The device's own verdict on a visit: which cat it was.
             pet_id = payload.get("petId")
@@ -823,9 +922,9 @@ class Recorder:
                 start_ms, last.clip
             ):
                 pet = {"id": pet_id, "name": self._pet_name(pet_id)}
-                pets = [
-                    p for p in last.clip.meta.get("pets") or () if p.get("id") != pet_id
-                ]
+                meta = last.clip.meta
+                known = meta.get("device_pets" if meta.get("assigned") else "pets")
+                pets = [p for p in known or () if p.get("id") != pet_id]
                 self._patch_last({"pets": [*pets, pet]})
             return
         if recording is None:
@@ -888,9 +987,85 @@ def _patch_meta(store: ClipStore, clip: Clip, changes: dict[str, Any]) -> Clip:
     path = store.path(clip.day, clip.stem, "json")
     assert path is not None
     meta = json.loads(path.read_text(encoding="utf-8"))
+    if meta.get("assigned") and "pets" in changes:
+        # The user already said who it was; keep the device's verdict apart.
+        changes = {**changes, "device_pets": changes["pets"]}
+        del changes["pets"]
     meta.update(changes)
     write_meta(path, meta)
     return Clip(clip.day, clip.stem, meta, clip.size)
+
+
+def _assign_meta(
+    store: ClipStore, day: str, stem: str, pets: list[dict[str, Any]]
+) -> Clip | None:
+    """Put the user's answer into a clip's JSON file (executor)."""
+    video, info = (store.path(day, stem, ext) for ext in ("mp4", "json"))
+    if video is None or info is None or not video.is_file():
+        return None
+    try:
+        meta = json.loads(info.read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):
+        return None
+    if not isinstance(meta, dict):
+        return None
+    clip = Clip(day, stem, meta, video.stat().st_size)
+    if clip.start is None:
+        return None
+    meta.setdefault("device_pets", meta.get("pets") or [])
+    meta.update({"pets": pets, "assigned": True})
+    write_meta(info, meta)
+    return clip
+
+
+def _visit_times(recording: _Recording) -> dict[str, int]:
+    """When the visit in a clip started (ms) and how long it was (s): on the
+    scale, else as the camera saw it."""
+    if recording.scale_start is not None:
+        return {
+            "visit_start": recording.scale_start,
+            "visit_duration": round(recording.scale_total),
+        }
+    start, end = recording.visit_start, recording.visit_end
+    if start is None or end is None:
+        return {}
+    return {"visit_start": start, "visit_duration": max(0, round((end - start) / 1000))}
+
+
+def _visit_of(clip: Clip, start: datetime) -> tuple[int, int, VisitRecord | None]:
+    """First and last time (ms) a visit in the clip can have started, and the
+    visit itself; None for a clip from the button with nothing on the scale."""
+    meta = clip.meta
+    length = _number(meta.get("duration")) or 0.0
+    lead_in = _number(meta.get("lead_in")) or 0.0
+    began = int(start.timestamp() * 1000)
+    last = began + int(length * 1000)
+    visit_start = meta.get("visit_start")
+    duration = meta.get("visit_duration")
+    if _pet_id(visit_start):
+        first = min(began, visit_start) - 5000
+    else:
+        # An older clip. Without a lead-in the video starts some seconds
+        # after the visit; the one before ended more than TAIL seconds ago.
+        visit_start = began + int(lead_in * 1000)
+        duration = None
+        first = began - int(TAIL * 1000) + 500
+    if not isinstance(duration, int):
+        duration = max(1, round(length - lead_in - TAIL))
+    if meta.get("trigger") == "manual" and not meta.get("scale_seconds"):
+        return first, last, None
+    weight = _number(meta.get("weight"))
+    return (
+        first,
+        last,
+        VisitRecord(
+            visit_start,
+            duration,
+            weight if weight and weight >= MIN_WEIGHT_G else None,
+            [d for d in meta.get("detections") or () if d != "cat"],
+            _number(meta.get("waste")),
+        ),
+    )
 
 
 def _now_ms() -> int:

@@ -8,6 +8,7 @@ from custom_components.petlibro_mqtt.protocol.visits import (
     URINATION,
     PetVisits,
     UnassignedVisits,
+    VisitRecord,
     WeightLog,
     kind_of,
     potty_event,
@@ -380,3 +381,96 @@ def test_visits_saved_before_recent_existed() -> None:
     assert visits is not None
     assert visits.counted(START)
     assert not visits.counted(START + 1)
+
+
+def test_user_gives_an_unassigned_visit_to_a_pet() -> None:
+    state = _idle_state()
+    _presence(state, True, START, "p1")
+    _presence(state, False, START + 9000, "p2")
+    window = (START - 5000, START + 20_000)
+    visit = VisitRecord(START, 9, 1700.0, ["urination"], 12.0)
+    state.assign_visit(7, *window, visit)
+    assert state.unassigned_today() == 0
+    assert state.unassigned.last_start is None
+    assert state.visits_today(7) == state.visits_today(7, "urinations") == 1
+    assert state.visits[7].last_weight == 1700.0
+    # Saying it twice changes nothing.
+    state.assign_visit(7, *window, visit)
+    assert state.visits_today(7) == 1
+    # It was the other cat after all; also after a restart.
+    state = _restored(state)
+    state.assign_visit(8, *window, visit)
+    assert state.visits_today(7) == state.visits_today(7, "urinations") == 0
+    assert state.visits[7].last_start is None
+    assert state.visits_today(8) == state.visits_today(8, "urinations") == 1
+    # Nobody: unassigned again.
+    state.assign_visit(None, *window, visit)
+    assert state.visits_today(8) == 0
+    assert state.unassigned_today() == 1
+
+
+def test_user_corrects_the_devices_verdict() -> None:
+    state = _idle_state()
+    _potty(state, START - 600_000, 20, "e0")
+    _potty(state, START, 30, "e1")
+    assert state.visits_today(7) == 2
+    window = (START - 5000, START + 40_000)
+    state.assign_visit(8, *window, VisitRecord(START + 400, 28))
+    # The visit the device counted moves, the one before is the last again.
+    assert state.visits_today(7) == 1
+    assert state.visits[7].last_start == START - 600_000
+    assert state.visits_today(8) == 1
+    assert state.visits[8].last_start == START
+    assert state.visits[8].last_duration == 30
+    # The device says it again, even as another time of the same visit.
+    _potty(state, START, 30, "e2")
+    _potty(state, START + 300, 30, "e3")
+    state = _restored(state)
+    _potty(state, START + 600, 30, "e4")
+    assert state.visits_today(7) == state.visits_today(8) == 1
+
+
+def test_assigning_an_old_visit_keeps_today() -> None:
+    state = _idle_state()
+    _potty(state, START + 3_600_000, 20, "e1")
+    state.wall_clock = lambda: (START + 3_600_000) / 1000
+    state.assign_visit(7, START - 5000, START + 9000, VisitRecord(START, 9))
+    assert state.visits_today(7) == 1
+    assert state.visits[7].last_start == START + 3_600_000
+
+
+def test_late_data_follows_the_assigned_visit() -> None:
+    state = _idle_state()
+    _potty(state, START, 20, "e1")
+    state.assign_visit(8, START - 5000, START + 30_000, None)
+    state.apply(
+        _message(
+            {
+                "cmd": "AI_DETECTION_EVENTS",
+                "ts": START + 21_000,
+                "results": [{"type": "urination"}],
+            },
+            "a1",
+        )
+    )
+    assert state.visits[8].last_findings == ["urination"]
+    assert state.visits_today(8, "urinations") == 1
+    assert state.visits_today(7, "urinations") == 0
+
+
+def test_visits_saved_before_records_can_move() -> None:
+    state = _idle_state()
+    _potty(state, START, 20, "e1")
+    data = json.loads(json.dumps(state.as_dict()))
+    del data["visits"]["7"]["records"], data["unassigned"]["recent"], data["assigned"]
+    restored = DeviceState.from_dict(data)
+    restored.day_of, restored.wall_clock = state.day_of, state.wall_clock
+    restored.assign_visit(8, START - 5000, START + 30_000, None)
+    assert restored.visits_today(7) == 0
+    assert restored.visits_today(8) == 1
+
+
+def _restored(state: DeviceState) -> DeviceState:
+    restored = DeviceState.from_dict(json.loads(json.dumps(state.as_dict())))
+    restored.day_of, restored.wall_clock = state.day_of, state.wall_clock
+    return restored

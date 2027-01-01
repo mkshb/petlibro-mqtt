@@ -46,6 +46,7 @@ from .const import (
     CONF_DEVICE_USERNAME,
     CONF_ENTRY_TYPE,
     CONF_MODEL,
+    CONF_RECORD_ALL,
     CONF_RECORD_VISITS,
     CONF_RECORDING,
     CONF_RECORDING_FOLDER,
@@ -454,6 +455,9 @@ class PetlibroOptionsFlow(OptionsFlowWithReload):
                 vol.Schema(
                     {
                         vol.Required(CONF_RECORD_VISITS, default=False): (
+                            BooleanSelector()
+                        ),
+                        vol.Required(CONF_RECORD_ALL, default=False): (
                             BooleanSelector()
                         ),
                         vol.Optional(CONF_RECORDING_FOLDER): str,

@@ -108,6 +108,9 @@ var EN = {
   wasteHint: "Tare after minus before the visit (experimental)",
   guess: "{n}?",
   guessHint: "The camera saw {n}, but the device gave the visit to no pet. It is not counted for {n}.",
+  who: "Who was it?",
+  nobody: "Not assigned",
+  assignedHint: "Assigned by hand",
   cfgDevice: "Device (empty: all)",
   cfgTitle: "Title (optional)"
 };
@@ -151,6 +154,9 @@ var DE = {
   wasteHint: "Tara nach minus vor dem Besuch (experimentell)",
   guess: "{n}?",
   guessHint: "Die Kamera hat {n} gesehen, das Gerät hat den Besuch aber keinem Haustier zugeordnet. Er zählt nicht für {n}.",
+  who: "Wer war das?",
+  nobody: "Nicht zugeordnet",
+  assignedHint: "Von Hand zugeordnet",
   cfgDevice: "Gerät (leer: alle)",
   cfgTitle: "Titel (optional)"
 };
@@ -188,6 +194,8 @@ var PetlibroMqttVisitsCard = class extends HTMLElement {
   _shown = VISITS_PAGE;
   _filter = { kind: "all", device: "" };
   _open = null;
+  /** The info block under the playing video, as rendered. */
+  _shownInfo = "";
   _watchKey = null;
   _error = null;
   _timer;
@@ -349,7 +357,7 @@ var PetlibroMqttVisitsCard = class extends HTMLElement {
   }
   // The camera's matches when the device gave the visit to no pet: a guess.
   _guesses(item) {
-    if (this._pets(item).length) return [];
+    if (item.assigned || this._pets(item).length) return [];
     return (item.camera_pets || []).map((p) => p?.name).filter(Boolean);
   }
   _guessHint(names) {
@@ -401,7 +409,14 @@ var PetlibroMqttVisitsCard = class extends HTMLElement {
     root.querySelector(".top").innerHTML = header + error;
     const bodyEl = root.querySelector(".body");
     const playing = bodyEl.querySelector("video")?.dataset.id;
-    if (this._open && playing === this._open) return;
+    if (this._open && playing === this._open) {
+      const item = this._openItem();
+      const info = item ? this._info(item) : "";
+      if (item && info !== this._shownInfo) bodyEl.querySelector(".info").innerHTML = this._shownInfo = info;
+      return;
+    }
+    const open = this._open ? this._openItem() : void 0;
+    this._shownInfo = open ? this._info(open) : "";
     bodyEl.innerHTML = body;
   }
   _filters() {
@@ -459,17 +474,31 @@ var PetlibroMqttVisitsCard = class extends HTMLElement {
     if (items.length > shown.length) html += `<button class="more" data-more="1">${esc(t.more)}</button>`;
     return html;
   }
-  _player() {
+  _openItem() {
+    return (this._items || []).find((i) => i.id === this._open);
+  }
+  // Which pet it was, for administrators: the pets the device knows, or none.
+  _assign(item) {
     const t = this._t;
-    const items = this._filtered();
-    const index = items.findIndex((i) => i.id === this._open);
-    const item = items[index] || (this._items || []).find((i) => i.id === this._open);
-    if (!item) return "";
-    const newer = index > 0 ? items[index - 1] : null;
-    const older = index >= 0 && index < items.length - 1 ? items[index + 1] : null;
+    const pets = this._devices.find((d) => d.device_id === item.device_id)?.pets || [];
+    if (!this._hass?.user?.is_admin || !pets.length) return "";
+    const current = item.pets?.length === 1 ? item.pets[0]?.id : void 0;
+    const several = (item.pets?.length ?? 0) > 1;
+    return `
+          <label class="who"><ha-icon icon="mdi:cat"></ha-icon><span>${esc(t.who)}</span>
+            <select data-assign="${esc(item.id)}">
+              ${several ? `<option value="-" selected disabled>${esc(this._pets(item).join(", "))}</option>` : ""}
+              <option value="" ${item.pets?.length ? "" : "selected"}>${esc(t.nobody)}</option>
+              ${pets.map((p) => `<option value="${p.id}" ${p.id === current ? "selected" : ""}>${esc(p.name)}</option>`).join("")}
+            </select>
+          </label>`;
+  }
+  // Time, tags and the pet of the open visit; changes while the video plays.
+  _info(item) {
+    const t = this._t;
     const tags = [
       ...this._detections(item).map((d) => `<span class="tag"><ha-icon icon="${d.icon}"></ha-icon>${esc(d.label)}</span>`),
-      ...this._pets(item).map((p) => `<span class="tag"><ha-icon icon="mdi:cat"></ha-icon>${esc(p)}</span>`),
+      ...this._pets(item).map((p) => `<span class="tag" ${item.assigned ? `title="${esc(t.assignedHint)}"` : ""}><ha-icon icon="mdi:cat"></ha-icon>${esc(p)}</span>`),
       ...this._guesses(item).map((p) => `<span class="tag guess" title="${esc(this._guessHint([p]))}"><ha-icon icon="mdi:cat"></ha-icon>${esc(t.guess.replace("{n}", p))}</span>`)
     ];
     if (typeof item.weight === "number") {
@@ -482,16 +511,25 @@ var PetlibroMqttVisitsCard = class extends HTMLElement {
     if (item.trigger === "manual") tags.push(`<span class="tag"><ha-icon icon="mdi:gesture-tap"></ha-icon>${esc(t.manual)}</span>`);
     if (item.trigger === "interrupted") tags.push(`<span class="tag"><ha-icon icon="mdi:alert-outline"></ha-icon>${esc(t.interrupted)}</span>`);
     if ((item.lead_in ?? 0) >= 1) tags.push(`<span class="tag"><ha-icon icon="mdi:history"></ha-icon>${esc(t.leadIn.replace("{n}", String(Math.round(item.lead_in ?? 0))))}</span>`);
+    return `
+          <div class="when">${esc(this._dayLabel(item.day))}, ${esc(this._time(item))} · ${esc(this._duration(item.duration))}${this._devices.length > 1 ? ` · ${esc(item.device || "")}` : ""}</div>
+          ${tags.length ? `<div class="tags">${tags.join("")}</div>` : ""}${this._assign(item)}`;
+  }
+  _player() {
+    const t = this._t;
+    const items = this._filtered();
+    const index = items.findIndex((i) => i.id === this._open);
+    const item = items[index] || this._openItem();
+    if (!item) return "";
+    const newer = index > 0 ? items[index - 1] : null;
+    const older = index >= 0 && index < items.length - 1 ? items[index + 1] : null;
     const admin = !!this._hass?.user?.is_admin;
     const shots = [["before", t.before], ["after", t.after]].map(([key, label]) => [item[key], label]).filter(([url]) => url).map(([url, label]) => `
             <a class="shot" href="${esc(url)}" target="_blank" rel="noopener"><img loading="lazy" alt="${esc(label)}" src="${esc(url)}"><span>${esc(label)}</span></a>`).join("");
     return `
       <div class="player">
         <video data-id="${esc(item.id)}" controls autoplay playsinline muted preload="metadata" ${item.thumbnail ? `poster="${esc(item.thumbnail)}"` : ""} src="${esc(item.video)}"></video>
-        <div class="info">
-          <div class="when">${esc(this._dayLabel(item.day))}, ${esc(this._time(item))} · ${esc(this._duration(item.duration))}${this._devices.length > 1 ? ` · ${esc(item.device || "")}` : ""}</div>
-          ${tags.length ? `<div class="tags">${tags.join("")}</div>` : ""}
-        </div>
+        <div class="info">${this._info(item)}</div>
         ${shots ? `<div class="shots">${shots}
         </div>` : ""}
         <div class="controls">
@@ -551,7 +589,18 @@ var PetlibroMqttVisitsCard = class extends HTMLElement {
       void this._load();
     } else if (el?.dataset?.day !== void 0) {
       this._goto(el.value);
+    } else if (el?.dataset?.assign) {
+      void this._setPet(el.dataset.assign, el.value ? Number(el.value) : null);
     }
+  }
+  async _setPet(id, petId) {
+    try {
+      await this._hass?.callWS({ type: `${DOMAIN}/recordings/assign`, recording: id, pet_id: petId });
+    } catch (err) {
+      this._shownInfo = "";
+      fire(this, "hass-notification", { message: `${this._t.failed}: ${errorText(err)}` });
+    }
+    await this._load();
   }
   async _delete(id) {
     if (!window.confirm(this._t.confirmDelete)) return;
@@ -618,6 +667,8 @@ var VISITS_STYLE = `
   .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
   .tag { display: flex; align-items: center; gap: 4px; padding: 3px 10px; border-radius: 12px; font-size: 0.8em;
     background: var(--secondary-background-color); color: var(--secondary-text-color); --mdc-icon-size: 16px; }
+  .who { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 0.9em; --mdc-icon-size: 18px; }
+  .who select { font-size: 1em; }
   .shots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .shot { position: relative; display: block; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: #2a2f36; }
   .shot img { width: 100%; height: 100%; object-fit: cover; display: block; }

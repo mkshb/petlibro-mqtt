@@ -122,6 +122,12 @@ class ClipStore:
         """The MPEG-TS file a clip is written to while it records."""
         return self.directory / day / f"{stem}{PART_SUFFIX}"
 
+    def drop_part(self, day: str, stem: str) -> None:
+        """Remove the MPEG-TS file of a clip that is not kept."""
+        self.changed()
+        self.part_path(day, stem).unlink(missing_ok=True)
+        self._remove_if_empty(self.directory / day)
+
     def parts(self) -> list[tuple[str, str]]:
         """Day and stem of every clip still being written (or cut off)."""
         result: list[tuple[str, str]] = []
