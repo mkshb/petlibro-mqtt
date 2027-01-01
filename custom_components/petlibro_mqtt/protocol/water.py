@@ -24,10 +24,11 @@ a refill, a lifted container starts anew, pressing on it never gets steady,
 a drop of more than MAX_STEP_G at once was taken out by hand. Evaporation
 counts too, so do small amounts taken out by hand.
 
-What was drunk is told apart by the radar: the steady weight before a visit
-minus the one after it. What the scale loses otherwise evaporated (or was a
-sip too small for the scale), except larger amounts
-during a visit: handling. The running pump does not move the scale.
+What was drunk is told apart by the radar. What the scale loses while nobody
+is there evaporated; the rest of the water used was drunk, small sips
+included, except larger amounts that a visit does not explain: handling. A
+visit counts as a drink from MIN_STEP_G on: the steady weight before it minus
+the one after it. The running pump does not move the scale.
 """
 
 from __future__ import annotations
@@ -96,13 +97,18 @@ class WaterScale:
     history: dict[str, int] = field(default_factory=dict)
     # The first day counted: only part of it, so not in the average.
     started: str | None = None
-    # Of `used`: drunk during visits, in how many drinks, and the rest.
+    # Of `used`: lost while nobody was there, and the rest, drunk. Both only
+    # ever grow during a day.
     drunk: int = 0
     drinks: int = 0
     evaporated: int = 0
     handled: int = 0  # neither: filling, cleaning
     last_drink: int | None = None  # ms since the epoch
     last_drink_amount: int | None = None  # grams
+    # The last steady weight with nobody there, and what was lost that way
+    # but is not in `used` yet (that grows in steps of MIN_STEP_G).
+    quiet_weight: int | None = None
+    drying: int = 0
     _recent: list[int] = field(default_factory=list, repr=False, compare=False)
     _visit: _RadarVisit | None = field(default=None, repr=False, compare=False)
     # The newest steady reading: time (ms) and weight.
@@ -128,7 +134,7 @@ class WaterScale:
         return self.drinks if self.day == today else 0
 
     def evaporated_on(self, today: str) -> int:
-        """Grams used on `today` that nobody drank."""
+        """Grams lost on `today` while nobody was there."""
         return self.evaporated if self.day == today else 0
 
     def daily_totals(self, today: str) -> dict[str, int]:
@@ -167,18 +173,19 @@ class WaterScale:
             self.baseline = weight
 
     def _end_visit(self) -> None:
-        """Count what the scale lost during the visit as drunk."""
+        """Count a drink if the scale lost enough during the visit."""
         visit, self._visit = self._visit, None
         if visit is None or visit.before is None or visit.after is None:
             return
+        self.quiet_weight = visit.after
         amount = visit.before - visit.after
         drank = MIN_STEP_G <= amount <= MAX_STEP_G
         other = self.used - visit.used - (amount if drank else 0)
         if other > MAX_DRIFT_G:
             self.handled += other
+        self._divide()
         if not drank:
             return
-        self.drunk += amount
         if (
             self.last_drink is not None
             and self.last_drink_amount is not None
@@ -190,6 +197,25 @@ class WaterScale:
             self.drinks += 1
             self.last_drink_amount = amount
         self.last_drink = visit.last
+
+    def _quiet(self, still: int) -> None:
+        """A steady weight with nobody there since the last one."""
+        if self.quiet_weight is not None:
+            lost = self.quiet_weight - still
+            # More is a refill or water taken out by hand.
+            if -MIN_STEP_G < lost <= MAX_STEP_G:
+                self.drying = max(self.drying + lost, -MIN_STEP_G)
+        self.quiet_weight = still
+
+    def _divide(self) -> None:
+        """Divide the newly used water into evaporated and drunk."""
+        new = self.used - self.handled - self.drunk - self.evaporated
+        if new <= 0:
+            return
+        dried = min(new, max(self.drying, 0))
+        self.drying -= dried
+        self.evaporated += dried
+        self.drunk += new - dried
 
     def _seen(self, ts: int) -> None:
         """The radar saw something: a new visit, or the one under way."""
@@ -210,7 +236,7 @@ class WaterScale:
             # Lifted: whatever comes back (refilled, cleaned) starts anew.
             self.baseline = None
             self._recent.clear()
-            self._visit = self._still = None
+            self._visit = self._still = self.quiet_weight = None
             return
         self._recent.append(weight)
         del self._recent[:-STEADY_SAMPLES]
@@ -218,18 +244,19 @@ class WaterScale:
             len(self._recent) == STEADY_SAMPLES
             and max(self._recent) - min(self._recent) <= STEADY_SPAN_G
         ):
-            self._steady(weight, day)
             still = sorted(self._recent)[STEADY_SAMPLES // 2]
+            self._steady(still, day)
             self._still = (ts, still)
             if (visit := self._visit) is not None:
                 if visit.before is None:
+                    self._quiet(still)
                     visit.before = still
                 visit.after = still
                 if ts - visit.last >= VISIT_SETTLE_MS:
                     self._end_visit()
-            if self._visit is None:
-                rest = self.used - self.drunk - self.handled
-                self.evaporated = max(self.evaporated, rest)
+            else:
+                self._quiet(still)
+                self._divide()
 
     def add(self, content: Any, day_of: Callable[[int], str] | None = None) -> None:
         """Take a batch of samples. Older samples than the newest one kept
@@ -273,6 +300,8 @@ class WaterScale:
             "handled": self.handled,
             "last_drink": self.last_drink,
             "last_drink_amount": self.last_drink_amount,
+            "quiet_weight": self.quiet_weight,
+            "drying": self.drying,
         }
 
     @classmethod
@@ -302,6 +331,8 @@ class WaterScale:
             handled=_int(data.get("handled" if "drunk" in data else "used")) or 0,
             last_drink=_int(data.get("last_drink")),
             last_drink_amount=_int(data.get("last_drink_amount")),
+            quiet_weight=_int(data.get("quiet_weight", data.get("baseline"))),
+            drying=_int(data.get("drying")) or 0,
             history={
                 day: grams
                 for day, grams in history.items()

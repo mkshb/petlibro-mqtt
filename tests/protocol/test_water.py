@@ -275,6 +275,34 @@ def test_drunk_is_what_a_visit_took() -> None:
     assert water.drunk_on("2026-12-19") == 0
 
 
+def test_small_sips_are_drunk_not_evaporated() -> None:
+    """Visits that take 2 g each are no drinks, but the water was drunk."""
+    water = WaterScale()
+    weight = 2000
+    water.add(_at(0, weight), _day)
+    for hour in range(1, 7):
+        # 1 g an hour evaporates.
+        weight -= 1
+        water.add(_at(hour * 3600, weight), _day)
+        water.add(_at(hour * 3600 + 6, weight, 2, radar=True), _day)
+        weight -= 2
+        water.add(_at(hour * 3600 + 8, weight, 40), _day)
+        # Kept over a restart.
+        water = WaterScale.from_dict(json.loads(json.dumps(water.as_dict())))
+    assert _today(water) == (18, 12, 0, 6)
+    assert water.last_drink is None
+
+
+def test_scale_noise_does_not_add_up() -> None:
+    water = WaterScale()
+    for index in range(200):
+        wobble = index % 2
+        water.add(_at(index * 60, 2000 + wobble), _day)
+        water.add(_at(index * 60 + 6, 2000, 1, radar=True), _day)
+        water.add(_at(index * 60 + 7, 2001 - wobble, 40), _day)
+    assert _today(water) == (0, 0, 0, 0)
+
+
 def test_no_drink_when_filled_lifted_or_scooped() -> None:
     water = WaterScale()
     water.add(_at(0, 1600), _day)

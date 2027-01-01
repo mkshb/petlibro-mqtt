@@ -477,10 +477,10 @@ actions:
   yet tested on Home Assistant OS or with several Lumas at once.
 - The Dockstream 2 Cordless was tested on one fountain on firmware 0.3.29
   and 0.3.62, with captures of the app and with the integration itself.
-  The fountain sends no drink event and cannot tell cats apart. A drink is
-  what the scale lost while the radar saw something: at least 3 g, less counts
-  as evaporated. Up to 100 g taken out by hand counts as a drink. The amounts
-  are estimates. On battery the fountain reports the scale
+  The fountain sends no drink event and cannot tell cats apart. What
+  the scale loses with nobody there counts as evaporated, the rest as drunk;
+  a visit that takes at least 3 g is a drink. Up to 100 g taken out by hand
+  counts as a drink. The amounts are estimates. On battery the fountain reports the scale
   only after the radar saw something. With the cloud relay on, change the fountain's light hours in
   the app: on every connect the cloud sends the app's light window to the
   fountain again.

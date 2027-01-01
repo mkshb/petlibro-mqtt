@@ -5,8 +5,9 @@
 ### Added
 
 - **Drinking at the fountain** (Dockstream 2 Cordless): drunk today, drinks
-  today, the last drink with its amount, and what evaporated today. A drink
-  is what the scale lost while the radar saw something.
+  today, the last drink with its amount, and what evaporated today.
+  Evaporated is what the scale lost with nobody at the fountain, the rest was
+  drunk. A visit that takes 3 g or more is a drink.
 - **Water use in the fountain card**: the last 7 or 30 days, divided into
   drunk and evaporated, and the time of day the cats drink.
 

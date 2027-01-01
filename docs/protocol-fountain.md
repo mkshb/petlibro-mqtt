@@ -120,7 +120,10 @@ the answers to Home Assistant's own state requests local.
   something (at most 5 minutes old) minus the steady weight 30 s after it
   last did, from 3 to 100 g. Two within 2 minutes are one. In a home with
   two cats the scale lost about 1.3 g an hour with nobody there
-  (evaporation), and about every fourth radar visit took water.
+  (evaporation), and about every fourth radar visit took 3 g or more.
+- Many visits take only 1 or 2 g. They are no drinks of their own, but
+  together 30 to 50 g a day. So evaporated is only what the scale lost
+  between visits; the rest of the water used counts as drunk.
 - The first batch after a restart can hold older samples kept from before.
 
 ## Water level
