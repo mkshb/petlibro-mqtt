@@ -2,7 +2,7 @@
  * served from /petlibro_mqtt/frontend/, so no dashboard resource is needed.
  * The recorded visits of one or all devices, one day at a time: thumbnails,
  * filters, a player inside the card. */
-import type { DayCount, Recording, RecordingDevice, RecordingsResult } from "./shared/api";
+import type { DayCount, Recording, RecordingDevice, RecordingsResult, WithoutVisitResult } from "./shared/api";
 import { FormEditor } from "./shared/editor";
 import type { FormField, HomeAssistant, LovelaceCardConfig } from "./shared/ha";
 import { DOMAIN, errorText, esc, fire, language, registerCard, texts } from "./shared/util";
@@ -25,6 +25,9 @@ const EN = {
   before: "Before", after: "After", waste: "{n} g left", wasteHint: "Tare after minus before the visit (experimental)",
   guess: "{n}?", guessHint: "The camera saw {n}, but the device gave the visit to no pet. It is not counted for {n}.",
   who: "Who was it?", nobody: "Not assigned", assignedHint: "Assigned by hand",
+  cleanup: "Delete videos without a visit", cancel: "Cancel", cleanupNone: "No videos without a visit.",
+  cleanupHint: "Nothing in these videos points to a visit: no weight, no time on the scale, no pet, no urine or stool. Older videos lack the time on the scale, so a short visit can be among them. Tap a video to check it; one you give to a pet is kept.",
+  cleanupDelete: "Delete {n} ({size})", cleanupConfirm: "Delete {n} videos for good?", cleanupDone: "{n} videos deleted",
   cfgDevice: "Device (empty: all)", cfgTitle: "Title (optional)",
 };
 type Text = Record<keyof typeof EN, string>;
@@ -40,6 +43,9 @@ const DE: Text = {
   before: "Vorher", after: "Nachher", waste: "{n} g hinterlassen", wasteHint: "Tara nach minus vor dem Besuch (experimentell)",
   guess: "{n}?", guessHint: "Die Kamera hat {n} gesehen, das Gerät hat den Besuch aber keinem Haustier zugeordnet. Er zählt nicht für {n}.",
   who: "Wer war das?", nobody: "Nicht zugeordnet", assignedHint: "Von Hand zugeordnet",
+  cleanup: "Videos ohne Besuch löschen", cancel: "Abbrechen", cleanupNone: "Keine Videos ohne Besuch.",
+  cleanupHint: "In diesen Videos deutet nichts auf einen Besuch hin: kein Gewicht, keine Zeit auf der Waage, kein Haustier, kein Urin oder Kot. Bei älteren Videos fehlt die Zeit auf der Waage, ein kurzer Besuch kann also dabei sein. Tippe auf ein Video, um es zu prüfen; ordnest du es einem Haustier zu, bleibt es erhalten.",
+  cleanupDelete: "{n} löschen ({size})", cleanupConfirm: "{n} Videos endgültig löschen?", cleanupDone: "{n} Videos gelöscht",
   cfgDevice: "Gerät (leer: alle)", cfgTitle: "Titel (optional)",
 };
 const VISITS_TEXT = { en: EN as Text, de: DE };
@@ -87,6 +93,9 @@ class PetlibroMqttVisitsCard extends HTMLElement {
   private _shown = VISITS_PAGE;
   private _filter = { kind: "all", device: "" };
   private _open: string | null = null;
+  /** Videos without a visit, shown before they are deleted; null: not asked. */
+  private _cleanup: WithoutVisitResult | null = null;
+  private _deleting = false;
   /** The info block under the playing video, as rendered. */
   private _shownInfo = "";
   private _watchKey: string | null = null;
@@ -113,6 +122,7 @@ class PetlibroMqttVisitsCard extends HTMLElement {
     this._shown = VISITS_PAGE;
     this._filter = { kind: "all", device: "" };
     this._open = null;
+    this._cleanup = null;
     this._watchKey = null;
     if (!this.shadowRoot) {
       // Listeners once: setConfig runs again with every change in the editor.
@@ -214,7 +224,7 @@ class PetlibroMqttVisitsCard extends HTMLElement {
     this._devices = result.devices || [];
     if (!this._filter.device) this._deviceOptions = this._devices;
     this._error = null;
-    if (this._open && !this._items.some((i) => i.id === this._open)) this._open = null;
+    if (this._open && !this._openItem()) this._open = null;
     this._render();
   }
 
@@ -288,6 +298,7 @@ class PetlibroMqttVisitsCard extends HTMLElement {
 
   // ── filtering ──────────────────────────────────────────────
   private _filtered(): Recording[] {
+    if (this._cleanup) return this._cleanup.recordings;
     const { kind } = this._filter;
     return (this._items || []).filter((item) => {
       if (kind === "detected") return (item.detections || []).length > 0;
@@ -325,11 +336,14 @@ class PetlibroMqttVisitsCard extends HTMLElement {
       body = this._filters() + spinner;
     } else if (this._open) {
       body = this._player();
+    } else if (this._cleanup) {
+      body = this._preview(this._cleanup);
     } else if (!this._days.length) {
       const off = this._devices.length && this._devices.every((d) => !d.enabled);
       body = `<div class="empty"><ha-icon icon="mdi:filmstrip-box-multiple"></ha-icon><div>${esc(t.empty)}</div>${off || !this._devices.length ? `<div class="hint">${esc(t.emptyOff)}</div>` : ""}</div>`;
     } else {
       body = this._filters() + this._grid();
+      if (this._hass?.user?.is_admin) body += `<button class="tidy" data-cleanup="show"><ha-icon icon="mdi:broom"></ha-icon>${esc(t.cleanup)}</button>`;
     }
     const error = this._error ? `<div class="error">${esc(t.failed)}: ${esc(this._error)}</div>` : "";
     if (!root.querySelector("ha-card")) {
@@ -383,6 +397,22 @@ class PetlibroMqttVisitsCard extends HTMLElement {
       </div>`;
   }
 
+  // The videos without a visit, and the button that deletes exactly these.
+  private _preview(found: WithoutVisitResult): string {
+    const t = this._t;
+    const n = found.recordings.length;
+    return `
+      <div class="preview">
+        <div class="when">${esc(t.cleanup)}</div>
+        <div class="hint">${esc(n ? t.cleanupHint : t.cleanupNone)}</div>
+        <div class="controls">
+          <button class="btn" data-cleanup="cancel"><ha-icon icon="mdi:chevron-left"></ha-icon>${esc(t.cancel)}</button>
+          <span class="spacer"></span>
+          ${n ? `<button class="btn danger" data-cleanup="delete" ${this._deleting ? "disabled" : ""}><ha-icon icon="mdi:delete-outline"></ha-icon>${esc(t.cleanupDelete.replace("{n}", String(n)).replace("{size}", this._size(found.size)))}</button>` : ""}
+        </div>
+      </div>${n ? this._grid() : ""}`;
+  }
+
   private _grid(): string {
     const t = this._t;
     const items = this._filtered();
@@ -401,7 +431,7 @@ class PetlibroMqttVisitsCard extends HTMLElement {
           ${marks.length ? `<span class="marks">${marks.join("")}</span>` : ""}
           ${pets.length ? `<span class="pet">${esc(pets.join(", "))}</span>` : ""}
           ${guesses.length ? `<span class="pet guess" title="${esc(this._guessHint(guesses))}">${esc(t.guess.replace("{n}", guesses.join(", ")))}</span>` : ""}
-          <span class="meta"><span class="where">${esc(this._time(item))}${multi ? ` · ${esc(item.device || "")}` : ""}</span><span>${esc(this._duration(item.duration))}</span></span>
+          <span class="meta"><span class="where">${this._cleanup ? `${esc(this._dayLabel(item.day))}, ` : ""}${esc(this._time(item))}${multi ? ` · ${esc(item.device || "")}` : ""}</span><span>${esc(this._duration(item.duration))}</span></span>
         </button>`;
     }
     html += "</div>";
@@ -410,7 +440,7 @@ class PetlibroMqttVisitsCard extends HTMLElement {
   }
 
   private _openItem(): Recording | undefined {
-    return (this._items || []).find((i) => i.id === this._open);
+    return (this._cleanup?.recordings || this._items || []).find((i) => i.id === this._open);
   }
 
   // Which pet it was, for administrators: the pets the device knows, or none.
@@ -489,9 +519,19 @@ class PetlibroMqttVisitsCard extends HTMLElement {
 
   // ── events ─────────────────────────────────────────────────
   private _onClick(ev: Event): void {
-    const el = (ev.target as Element | null)?.closest<HTMLElement>("[data-open],[data-close],[data-more],[data-kind],[data-delete],[data-goto]");
+    const el = (ev.target as Element | null)?.closest<HTMLElement>("[data-open],[data-close],[data-more],[data-kind],[data-delete],[data-goto],[data-cleanup]");
     if (!el || (el as HTMLButtonElement).disabled) return;
     const d = el.dataset;
+    if (d.cleanup) {
+      if (d.cleanup === "delete") void this._deleteWithoutVisit();
+      else if (d.cleanup === "show") void this._showCleanup();
+      else {
+        this._cleanup = null;
+        this._shown = VISITS_PAGE;
+        this._render();
+      }
+      return;
+    }
     if (d.goto !== undefined) {
       this._goto(d.goto);
       return;
@@ -547,6 +587,52 @@ class PetlibroMqttVisitsCard extends HTMLElement {
       this._shownInfo = ""; // show the old choice again
       fire(this, "hass-notification", { message: `${this._t.failed}: ${errorText(err)}` });
     }
+    await this._reload();
+  }
+
+  // The list, and the preview of the clean-up while it is shown.
+  private async _reload(): Promise<void> {
+    if (this._cleanup) await this._loadCleanup();
+    await this._load();
+  }
+
+  private async _loadCleanup(): Promise<void> {
+    const msg: Record<string, unknown> = { type: `${DOMAIN}/recordings/without_visit` };
+    const device = this._config?.device_id || this._filter.device;
+    if (device) msg.device_id = device;
+    try {
+      this._cleanup = (await this._hass?.callWS<WithoutVisitResult>(msg)) ?? null;
+    } catch (err) {
+      fire(this, "hass-notification", { message: `${this._t.failed}: ${errorText(err)}` });
+    }
+  }
+
+  private async _showCleanup(): Promise<void> {
+    await this._loadCleanup();
+    this._shown = VISITS_PAGE;
+    this._render();
+  }
+
+  private async _deleteWithoutVisit(): Promise<void> {
+    const found = this._cleanup;
+    if (!found || this._deleting) return;
+    const t = this._t;
+    if (!window.confirm(t.cleanupConfirm.replace("{n}", String(found.recordings.length)))) return;
+    this._deleting = true;
+    this._render();
+    try {
+      const result = await this._hass?.callWS<{ deleted: number }>({
+        type: `${DOMAIN}/recordings/delete_without_visit`,
+        recordings: found.recordings.map((i) => i.id),
+      });
+      this._cleanup = null;
+      this._shown = VISITS_PAGE;
+      fire(this, "hass-notification", { message: t.cleanupDone.replace("{n}", String(result?.deleted ?? 0)) });
+    } catch (err) {
+      fire(this, "hass-notification", { message: `${t.failed}: ${errorText(err)}` });
+      await this._loadCleanup(); // some may be gone already
+    }
+    this._deleting = false;
     await this._load();
   }
 
@@ -558,7 +644,7 @@ class PetlibroMqttVisitsCard extends HTMLElement {
     try {
       await this._hass?.callWS({ type: `${DOMAIN}/recordings/delete`, recording: id });
       this._open = next ? next.id : null;
-      await this._load();
+      await this._reload();
     } catch (err) {
       fire(this, "hass-notification", { message: `${this._t.failed}: ${errorText(err)}` });
     }
@@ -610,6 +696,11 @@ const VISITS_STYLE = `
   .guess { opacity: 0.75; font-style: italic; }
   .more { align-self: center; padding: 8px 16px; border-radius: 18px; border: 1px solid var(--primary-color); color: var(--primary-color);
     font-weight: 500; }
+  .tidy { align-self: flex-start; display: flex; align-items: center; gap: 6px; font-size: 0.85em; color: var(--secondary-text-color);
+    --mdc-icon-size: 18px; }
+  .preview { display: flex; flex-direction: column; gap: 8px; }
+  .preview .hint { max-width: none; color: var(--secondary-text-color); }
+  .btn.danger { padding: 6px 12px; gap: 6px; color: #fff; background: var(--error-color, #db4437); }
   .player { display: flex; flex-direction: column; gap: 10px; }
   video { width: 100%; aspect-ratio: 16 / 9; border-radius: 10px; background: #000; display: block; }
   .when { font-weight: 500; }

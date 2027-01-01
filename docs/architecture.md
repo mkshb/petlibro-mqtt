@@ -136,7 +136,7 @@ custom_components/petlibro_mqtt/
   recorder.py          records visits (presence → camera session, lead-in,
                        MPEG-TS → MP4), retention; recordings.py: files on
                        disk; media.py: JPEG and MP4 with PyAV
-  recordings_api.py    WebSocket list/delete and signed file view for cards
+  recordings_api.py    WebSocket list/delete/assign/clean-up and signed file view for cards
   media_source.py      recordings in the media browser
   recording_entities.py recording, last recording, record button
   card.py, frontend/   the Luma and visits cards, served by the integration

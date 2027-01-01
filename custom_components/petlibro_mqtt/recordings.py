@@ -84,6 +84,23 @@ class Clip:
         return None
 
 
+def without_visit(meta: dict[str, Any], min_on_scale: float) -> bool:
+    """True if nothing in a clip's data points to a visit.
+
+    Only for clips the recorder started itself: one from the button, one cut
+    off by a restart and one without readable data never count. Clips before
+    0.1.0b6 have no `scale_seconds`; there the weight tells.
+    """
+    on_scale = meta.get("scale_seconds")
+    return (
+        meta.get("trigger") == "visit"
+        and not meta.get("pets")
+        and meta.get("weight") is None
+        and not (isinstance(on_scale, int | float) and on_scale >= min_on_scale)
+        and all(kind == "cat" for kind in meta.get("detections") or ())
+    )
+
+
 class ClipStore:
     """The recordings of one device."""
 
@@ -205,6 +222,14 @@ class ClipStore:
         self._remove_if_empty(self.directory / day)
         return found
 
+    def clip_size(self, day: str, stem: str) -> int:
+        """Bytes of all files of a clip."""
+        total = 0
+        for ext in EXTENSIONS:
+            if (path := self.path(day, stem, ext)) and path.exists():
+                total += path.stat().st_size
+        return total
+
     def usage(self, max_age: float = USAGE_MAX_AGE) -> int:
         """Bytes used by this device's clips, counted at most `max_age`
         seconds ago (changed() starts over)."""
@@ -255,11 +280,7 @@ class ClipStore:
             for clip in reversed(clips):
                 if total <= max_bytes:
                     break
-                sizes = 0
-                for ext in EXTENSIONS:
-                    path = self.path(clip.day, clip.stem, ext)
-                    if path and path.exists():
-                        sizes += path.stat().st_size
+                sizes = self.clip_size(clip.day, clip.stem)
                 if self.delete(clip.day, clip.stem):
                     deleted += 1
                     total -= sizes

@@ -45,7 +45,7 @@ from custom_components.petlibro_mqtt.const import (
 from custom_components.petlibro_mqtt.kalay.assembler import VideoFrame
 from custom_components.petlibro_mqtt.kalay.mpegts import MpegTsMuxer
 from custom_components.petlibro_mqtt.protocol.pets import Pet
-from custom_components.petlibro_mqtt.recordings import ClipStore
+from custom_components.petlibro_mqtt.recordings import ClipStore, without_visit
 from tests.replay import MODEL, SERIAL, device_messages
 
 av = pytest.importorskip("av")
@@ -1140,3 +1140,113 @@ async def test_assign_a_recording_made_before_this_version(
     assert await coordinator.recorder.async_assign("2026-12-15", "080000", 7)
     start = int(datetime.fromisoformat("2026-12-15T08:00:00+01:00").timestamp() * 1000)
     assert coordinator.data.visits[7].last_start == start
+
+
+NO_VISIT = {"trigger": "visit", "weight": None, "pets": [], "detections": ["cat"]}
+
+
+@pytest.mark.parametrize(
+    ("changes", "empty"),
+    [
+        ({}, True),
+        ({"detections": []}, True),
+        ({"scale_seconds": 2.9}, True),
+        ({"assigned": True}, True),
+        ({"camera_pets": [{"id": 7, "name": "Mia"}]}, True),
+        ({"scale_seconds": 3.0}, False),
+        ({"weight": 1700}, False),
+        ({"pets": [{"id": 7, "name": "Mia"}]}, False),
+        ({"detections": ["cat", "urination"]}, False),
+        ({"detections": ["soft_stool"]}, False),
+        ({"trigger": "manual"}, False),
+        ({"trigger": "interrupted"}, False),
+        ({"trigger": None}, False),
+    ],
+)
+def test_without_visit(changes: dict, empty: bool) -> None:
+    assert without_visit({**NO_VISIT, **changes}, recorder_module.MIN_ON_SCALE) is empty
+
+
+def test_clip_without_data_is_never_without_visit() -> None:
+    assert not without_visit({}, recorder_module.MIN_ON_SCALE)
+
+
+def _set_meta(root: Path, day: str, stem: str, **meta) -> None:
+    path = root / "luma-beef" / day / f"{stem}.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), **meta}))
+
+
+async def test_delete_recordings_without_visit(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    tmp_path: Path,
+    hass_ws_client,
+    hass_read_only_access_token: str,
+) -> None:
+    await async_setup_component(hass, "http", {})
+    for day, stem, changes in (
+        ("2026-12-14", "080000", {}),
+        ("2026-12-15", "080000", {}),
+        ("2026-12-15", "090000", {"weight": 1700}),
+        ("2026-12-15", "100000", {}),
+    ):
+        _make_clip(tmp_path, day, stem, 10)
+        _set_meta(tmp_path, day, stem, **NO_VISIT | changes)
+    # No readable data: never offered, never deleted.
+    _make_clip(tmp_path, "2026-12-15", "110000", 10)
+    (tmp_path / "luma-beef" / "2026-12-15" / "110000.json").write_text("{")
+    entry = await _setup(hass, tmp_path, record=False)
+    ws = await hass_ws_client(hass)
+    ids = iter(range(1, 100))
+
+    async def ask(what: str, client=ws, **fields) -> dict:
+        await client.send_json(
+            {"id": next(ids), "type": f"{DOMAIN}/recordings/{what}", **fields}
+        )
+        response = await client.receive_json()
+        await hass.async_block_till_done(wait_background_tasks=True)
+        return response
+
+    def key(clip: str) -> str:
+        return f"{entry.entry_id}/{clip}"
+
+    found = (await ask("without_visit"))["result"]
+    assert [item["id"] for item in found["recordings"]] == [
+        key("2026-12-15/100000"),
+        key("2026-12-15/080000"),
+        key("2026-12-14/080000"),
+    ]
+    assert found["size"] > 3 * 10
+    assert (await ask("without_visit", device_id="nope"))["result"] == {
+        "recordings": [],
+        "size": 0,
+    }
+
+    # Since the preview one was given to a pet. Visits, unknown ones and
+    # paths that are none stay out of it, also when asked for.
+    recorder = entry.runtime_data.recorder
+    assert await recorder.async_assign("2026-12-15", "100000", 7)
+    visits = entry.runtime_data.data.visits_today(7)
+    asked = [item["id"] for item in found["recordings"]]
+    asked += [key("2026-12-15/090000"), key("2026-12-15/110000")]
+    asked += [key("2026-12-15/235959"), key("../080000"), "nope/2026-12-15/080000", "x"]
+    result = (await ask("delete_without_visit", recordings=asked))["result"]
+    assert result["deleted"] == 2
+    clips = await hass.async_add_executor_job(recorder.store.clips)
+    assert [clip.key for clip in clips] == [
+        "2026-12-15/110000",
+        "2026-12-15/100000",
+        "2026-12-15/090000",
+    ]
+    # No picture is left behind, nor the empty day.
+    assert not (tmp_path / "luma-beef" / "2026-12-14").exists()
+    assert not list((tmp_path / "luma-beef" / "2026-12-15").glob("080000*"))
+    assert entry.runtime_data.data.visits_today(7) == visits
+
+    reader = await hass_ws_client(hass, hass_read_only_access_token)
+    for what, fields in (
+        ("without_visit", {}),
+        ("delete_without_visit", {"recordings": asked}),
+    ):
+        response = await ask(what, reader, **fields)
+        assert response["error"]["code"] == "unauthorized"

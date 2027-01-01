@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Delete videos without a visit**: in the visits card, for administrators.
+  It lists the videos in which nothing points to a visit (no weight, less
+  than 3 seconds on the scale, no pet, no urine or stool), to look at before
+  you delete them. Videos recorded by hand or cut off by a restart are never
+  among them. The counts of your pets do not change.
+
 ## 0.1.0b6 (beta)
 
 ### Added

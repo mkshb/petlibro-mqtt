@@ -306,6 +306,15 @@ if the device's verdict comes later. It is kept in Home Assistant: the
 PETLIBRO app does not learn about it, and what you assign in the app does not
 reach Home Assistant (nothing about it comes over MQTT).
 
+**Delete videos without a visit** (administrators, below the visits): lists
+the videos of the chosen device, or of all, in which nothing points to a
+visit: no weight, less than 3 seconds on the scale, no pet, no urine or
+stool. Nothing is deleted until you confirm; tap a video to check it, and
+give it to a pet to keep it. Videos recorded by hand or cut off by a restart
+are never listed. Videos from before 0.1.0b6 do not say how long the cat was
+on the scale, so a short visit without a weight can be among them. The
+counts of your pets do not change.
+
 ```yaml
 type: custom:petlibro-mqtt-visits-card
 device_id: <device ID>   # optional: only this device

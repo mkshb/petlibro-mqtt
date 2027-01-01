@@ -26,7 +26,8 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.http import KEY_HASS
 
 from .const import DOMAIN
-from .recordings import DAY_RE, MIME_TYPES, Clip, split_name
+from .recorder import MIN_ON_SCALE
+from .recordings import DAY_RE, MIME_TYPES, Clip, split_name, without_visit
 
 URL_BASE = f"/api/{DOMAIN}/recordings"
 SIGN_FOR = timedelta(hours=12)
@@ -43,6 +44,8 @@ def async_setup_recordings_api(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_list)
     websocket_api.async_register_command(hass, ws_delete)
     websocket_api.async_register_command(hass, ws_assign)
+    websocket_api.async_register_command(hass, ws_without_visit)
+    websocket_api.async_register_command(hass, ws_delete_without_visit)
     if hass.http is not None:
         hass.http.register_view(RecordingFileView())
 
@@ -150,13 +153,26 @@ def _list(
             for pet in clip.meta.get("pets") or ()
         ):
             continue
-        pictures = {
-            ext
-            for ext in PICTURES
-            if (path := store.path(clip.day, clip.stem, ext)) and path.exists()
-        }
-        clips.append((clip, pictures))
+        clips.append((clip, _pictures(store, clip)))
     return clips
+
+
+def _pictures(store: Any, clip: Clip) -> set[str]:
+    """The pictures a clip has (executor)."""
+    return {
+        ext
+        for ext in PICTURES
+        if (path := store.path(clip.day, clip.stem, ext)) and path.exists()
+    }
+
+
+def _list_without_visit(coordinator: Any) -> tuple[list[tuple[Clip, set[str]]], int]:
+    """Clips that show no visit, with their pictures, and their bytes
+    (executor)."""
+    store = coordinator.recorder.store
+    clips = [c for c in store.clips() if without_visit(c.meta, MIN_ON_SCALE)]
+    size = sum(store.clip_size(clip.day, clip.stem) for clip in clips)
+    return [(clip, _pictures(store, clip)) for clip in clips], size
 
 
 def _days(coordinator: Any) -> tuple[dict[str, int], int]:
@@ -301,6 +317,70 @@ async def ws_assign(
         connection.send_error(msg["id"], "not_found", "No such recording")
         return
     connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/recordings/without_visit",
+        vol.Optional("device_id"): str,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_without_visit(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict
+) -> None:
+    """Recordings that show no visit, to look at before deleting them."""
+    items: list[dict[str, Any]] = []
+    total = 0
+    for entry_id, coordinator in recorders(hass).items():
+        if msg.get("device_id") and coordinator.device_id != msg["device_id"]:
+            continue
+        clips, size = await hass.async_add_executor_job(
+            _list_without_visit, coordinator
+        )
+        total += size
+        items.extend(
+            clip_json(
+                hass, entry_id, coordinator, clip, connection.refresh_token_id, pictures
+            )
+            for clip, pictures in clips
+        )
+    items.sort(key=lambda item: item["start"] or "", reverse=True)
+    connection.send_result(msg["id"], {"recordings": items, "size": total})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/recordings/delete_without_visit",
+        # The recordings shown before; others are never deleted.
+        vol.Required("recordings"): [str],
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_delete_without_visit(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict
+) -> None:
+    """Delete these recordings, except those that show a visit by now."""
+    per_entry: dict[str, list[tuple[str, str]]] = {}
+    for recording in msg["recordings"]:
+        parts = recording.split("/")
+        if len(parts) == 3:
+            per_entry.setdefault(parts[0], []).append((parts[1], parts[2]))
+    found = recorders(hass)
+    deleted = size = 0
+    try:
+        for entry_id, keys in per_entry.items():
+            if (coordinator := found.get(entry_id)) is None:
+                continue
+            count, freed = await coordinator.recorder.async_delete_without_visit(keys)
+            deleted += count
+            size += freed
+    except OSError as err:
+        connection.send_error(msg["id"], "delete_failed", str(err))
+        return
+    connection.send_result(msg["id"], {"deleted": deleted, "size": size})
 
 
 class RecordingFileView(HomeAssistantView):

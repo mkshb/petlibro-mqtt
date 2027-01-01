@@ -188,6 +188,77 @@ test("others see the cat but cannot change it", async () => {
   assert.equal($(card, "select[data-assign]"), null);
 });
 
+// The integration with videos without a visit: two today, one older.
+function hassWithCleanup() {
+  const { hass, byDay } = hassWithVisits();
+  hass.user = { is_admin: true };
+  let empty = [visit(TODAY, 40), visit(TODAY, 41), visit(OLD, 30)];
+  const list = hass.wsHandler;
+  hass.wsHandler = (msg) => {
+    if (msg.type === "petlibro_mqtt/recordings/without_visit") return { recordings: empty, size: 5e6 * empty.length };
+    if (msg.type === "petlibro_mqtt/recordings/delete_without_visit") {
+      empty = [];
+      return { deleted: msg.recordings.length, size: 0 };
+    }
+    if (msg.type === "petlibro_mqtt/recordings/assign") {
+      empty = empty.filter((i) => i.id !== msg.recording);
+      return null;
+    }
+    const result = list(msg);
+    result.devices[0].pets = [{ id: 7, name: "Mia" }];
+    return result;
+  };
+  const sent = (what) => hass.ws.filter((m) => m.type === `petlibro_mqtt/recordings/${what}`);
+  return { hass, byDay, sent };
+}
+
+test("videos without a visit: shown first, deleted only once confirmed", async () => {
+  const window = loadCard("visits");
+  const { hass, sent } = hassWithCleanup();
+  const card = await mount(window, "visits", {}, hass);
+  const answers = [false, true];
+  const asked = [];
+  window.confirm = (text) => (asked.push(text), answers.shift());
+  $(card, '[data-cleanup="show"]').click();
+  await settle();
+  assert.equal($$(card, ".tile").length, 3);
+  assert.match($$(card, ".tile .where")[2].textContent, /^Fri, Nov 20, /);
+  assert.equal($(card, '[data-cleanup="delete"]').textContent, "Delete 3 (15 MB)");
+  $(card, '[data-cleanup="delete"]').click();
+  await settle();
+  assert.deepEqual(asked, ["Delete 3 videos for good?"]);
+  assert.equal(sent("delete_without_visit").length, 0);
+  // One of them is a visit after all: given to Mia, it leaves the list.
+  $$(card, ".tile")[0].click();
+  const select = $(card, "select[data-assign]");
+  select.value = "7";
+  select.dispatchEvent(new window.Event("change", { bubbles: true }));
+  await settle();
+  assert.equal($(card, '[data-cleanup="delete"]').textContent, "Delete 2 (10 MB)");
+  const shown = $$(card, ".tile").map((el) => el.dataset.open);
+  $(card, '[data-cleanup="delete"]').click();
+  await settle();
+  assert.deepEqual([...sent("delete_without_visit")[0].recordings], shown);
+  // Back to the day.
+  assert.equal($$(card, ".tile").length, 12);
+  assert.ok($(card, "select[data-day]"));
+});
+
+test("the clean-up can be left, and is for administrators", async () => {
+  const window = loadCard("visits");
+  const { hass, sent } = hassWithCleanup();
+  const card = await mount(window, "visits", { device_id: "dev1" }, hass);
+  $(card, '[data-cleanup="show"]').click();
+  await settle();
+  assert.equal(sent("without_visit")[0].device_id, "dev1");
+  $(card, '[data-cleanup="cancel"]').click();
+  assert.equal($$(card, ".tile").length, 12);
+  assert.equal(sent("delete_without_visit").length, 0);
+  hass.user = { is_admin: false };
+  const other = await mount(window, "visits", {}, hass);
+  assert.equal($(other, "[data-cleanup]"), null);
+});
+
 test("an empty list says how to turn recording on", async () => {
   const window = loadCard("visits");
   const hass = new FakeHass();

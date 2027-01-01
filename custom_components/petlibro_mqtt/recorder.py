@@ -64,7 +64,7 @@ from .media import (
 )
 from .protocol import Message
 from .protocol.visits import MIN_WEIGHT_G, VisitRecord, scale_samples
-from .recordings import Clip, ClipStore, default_root, write_meta
+from .recordings import Clip, ClipStore, default_root, without_visit, write_meta
 
 if TYPE_CHECKING:
     from .coordinator import PetlibroCoordinator
@@ -808,6 +808,21 @@ class Recorder:
             return None
         return self.coordinator.data.waste_between(start, end)
 
+    async def async_delete_without_visit(
+        self, keys: list[tuple[str, str]]
+    ) -> tuple[int, int]:
+        """Delete those of the clips (day, stem) that show no visit.
+
+        Checked again here: a clip given to a pet since the list was made
+        stays. Returns the number of clips deleted and their bytes.
+        """
+        async with self._meta_lock:
+            result = await self.hass.async_add_executor_job(
+                _delete_without_visit, self.store, keys
+            )
+        await self.async_refresh_last_clip()
+        return result
+
     def _patch_last(self, changes: dict[str, Any]) -> None:
         """Add data to the last finished clip (it came after the clip)."""
         assert self._last_finished is not None
@@ -1016,6 +1031,28 @@ def _assign_meta(
     meta.update({"pets": pets, "assigned": True})
     write_meta(info, meta)
     return clip
+
+
+def _delete_without_visit(
+    store: ClipStore, keys: list[tuple[str, str]]
+) -> tuple[int, int]:
+    """Delete clips, each only if its data still shows no visit (executor)."""
+    deleted = freed = 0
+    for day, stem in keys:
+        info = store.path(day, stem, "json")
+        if info is None:
+            continue
+        try:
+            meta = json.loads(info.read_text(encoding="utf-8"))
+        except (FileNotFoundError, ValueError):
+            continue
+        if not isinstance(meta, dict) or not without_visit(meta, MIN_ON_SCALE):
+            continue
+        size = store.clip_size(day, stem)
+        if store.delete(day, stem):
+            deleted += 1
+            freed += size
+    return deleted, freed
 
 
 def _visit_times(recording: _Recording) -> dict[str, int]:

@@ -63,6 +63,13 @@ export interface RecordingsResult {
   days: DayCount[];
 }
 
+/** Answer of `petlibro_mqtt/recordings/without_visit`. */
+export interface WithoutVisitResult {
+  recordings: Recording[];
+  /** Bytes of all their files. */
+  size: number;
+}
+
 export interface RecordingsRequest {
   device_id?: string;
   day?: string;
