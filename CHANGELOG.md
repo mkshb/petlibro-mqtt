@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Drinking at the fountain** (Dockstream 2 Cordless): drunk today, drinks
+  today, the last drink with its amount, and what evaporated today.
+  Evaporated is what the scale lost with nobody at the fountain, the rest was
+  drunk. A visit that takes 3 g or more is a drink.
+- **Water use in the fountain card**: the last 7 or 30 days, divided into
+  drunk and evaporated, and the time of day the cats drink.
+
+### Changed
+
+- *Water lasts* counts down to where the fountain stops its pump, no longer
+  to an empty container, and uses the average of the last 3 full days
+  instead of 7. It shows fewer days than before.
+
 ## 0.1.0b7 (beta)
 
 ### Added

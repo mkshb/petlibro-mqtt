@@ -127,6 +127,9 @@ CONTAINER_G = 628
 # lackWater as the cloud sends it in DEVICE_CONFIG_SYNC, for when it was not
 # seen (no relay).
 DEFAULT_LACK_WATER_G = 850
+# Full days averaged for how long the water lasts: few, so that it follows
+# when the cats are back or the weather changes.
+AVERAGE_DAYS = 3
 WATER_OK = "ok"
 WATER_LOW = "low"
 WATER_TOO_LOW = "too_low"
@@ -143,14 +146,19 @@ def water_amount(state: DeviceState) -> int | None:
     return max(weight - CONTAINER_G, 0)
 
 
+def _pump_stop(state: DeviceState) -> int:
+    """Grams of water below which the fountain stops its pump."""
+    lack = _int(state.attributes.get("lackWater"))
+    return lack if lack is not None else DEFAULT_LACK_WATER_G
+
+
 def water_level(state: DeviceState) -> str | None:
     """The fountain's water state: ok, low, or too low (pump stopped)."""
     water = water_amount(state)
     low = _int(state.attributes.get("lowWater"))
     if water is None or low is None:
         return None
-    lack = _int(state.attributes.get("lackWater"))
-    if water < (lack if lack is not None else DEFAULT_LACK_WATER_G):
+    if water < _pump_stop(state):
         return WATER_TOO_LOW
     return WATER_LOW if water < low else WATER_OK
 
@@ -165,19 +173,25 @@ def water_used_today(state: DeviceState) -> int:
 
 
 def water_days_left(state: DeviceState) -> float | None:
-    """Days the water lasts at the average use of the last full days."""
+    """Days until the pump stops for lack of water, at the average use of the
+    last full days."""
     water = water_amount(state)
     totals = state.water.daily_totals(_today(state))
     if water is None or not totals:
         return None
-    average = sum(totals.values()) / len(totals)
+    last = list(totals.values())[-AVERAGE_DAYS:]
+    average = sum(last) / len(last)
     if average < 1:
         return None
-    return round(water / average, 1)
+    return round(max(water - _pump_stop(state), 0) / average, 1)
 
 
 def _water_use_attributes(state: DeviceState) -> dict[str, Any]:
     return {"days": state.water.daily_totals(_today(state))}
+
+
+def _last_drink_attributes(state: DeviceState) -> dict[str, Any]:
+    return {"amount": state.water.last_drink_amount}
 
 
 def _water_low(state: DeviceState) -> bool | None:
@@ -186,10 +200,9 @@ def _water_low(state: DeviceState) -> bool | None:
 
 
 def _water_thresholds(state: DeviceState) -> dict[str, Any]:
-    lack = _int(state.attributes.get("lackWater"))
     return {
         "low_water": _int(state.attributes.get("lowWater")),
-        "pump_stop": lack if lack is not None else DEFAULT_LACK_WATER_G,
+        "pump_stop": _pump_stop(state),
     }
 
 
@@ -360,6 +373,39 @@ SENSORS: tuple[PetlibroSensorDescription, ...] = (
         state_class=SensorStateClass.TOTAL,
         value_fn=water_used_today,
         attributes_fn=_water_use_attributes,
+        available_offline=True,
+    ),
+    PetlibroSensorDescription(
+        key="water_drunk_today",
+        translation_key="water_drunk_today",
+        device_class=SensorDeviceClass.WEIGHT,
+        native_unit_of_measurement=UnitOfMass.GRAMS,
+        state_class=SensorStateClass.TOTAL,
+        value_fn=lambda state: state.water.drunk_on(_today(state)),
+        available_offline=True,
+    ),
+    PetlibroSensorDescription(
+        key="water_evaporated_today",
+        translation_key="water_evaporated_today",
+        device_class=SensorDeviceClass.WEIGHT,
+        native_unit_of_measurement=UnitOfMass.GRAMS,
+        state_class=SensorStateClass.TOTAL,
+        value_fn=lambda state: state.water.evaporated_on(_today(state)),
+        available_offline=True,
+    ),
+    PetlibroSensorDescription(
+        key="drinks_today",
+        translation_key="drinks_today",
+        state_class=SensorStateClass.TOTAL,
+        value_fn=lambda state: state.water.drinks_on(_today(state)),
+        available_offline=True,
+    ),
+    PetlibroSensorDescription(
+        key="last_drink",
+        translation_key="last_drink",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        value_fn=lambda state: _ms_to_datetime(state.water.last_drink),
+        attributes_fn=_last_drink_attributes,
         available_offline=True,
     ),
     PetlibroSensorDescription(
